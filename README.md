@@ -126,7 +126,9 @@ From a terminal: `kalkan-audit` of the [quick start](#audit-1-command) checks th
 |---|---|---|---|
 | `fast` | 40 | 1 | A first look, small repositories |
 | `standard` | 150 | 2 | Default |
-| `deep` | 400 | 3 | Large or critical systems |
+| `deep` | 400, scaled on a large target | 3 | Large or critical systems |
+
+On a target of more than 120 code files, `deep` splits the code into segments of at most 60 files. It maps each segment with its own recon task and raises the budget at the plan step as far as the file level needs, at most 8000 agent tasks (`--max-agent-tasks N`). `deep` never falls to the folder level silently. If the ceiling is too small, `run init` stops before any agent runs and names the fixes. The report shows the plan level of every audit, for example "Scope: file level · 64 segments". A large target can take thousands of agent tasks: set `--max-usd` when you pay per token.
 
 The older names `hizli`, `quick`, `standart` and `derin` still work.
 

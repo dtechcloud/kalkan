@@ -30,7 +30,7 @@ from collections import Counter
 from typing import Any, Final
 
 from kalkan.errors import ValidationError
-from kalkan.findings.ledger import validate_ledger
+from kalkan.findings.ledger import STORE_LIMITS, validate_ledger
 from kalkan.findings.quote_verify import Evidence, verify_evidence
 from kalkan.run.cleaning import (
     clean_text,
@@ -246,7 +246,7 @@ def handle(ctx: RunContext, task: dict[str, Any], result: dict[str, Any]) -> Non
     trial = load_ledger(ctx)
     _apply_units(trial, prepared, fingerprints, agent, wave, gaps)
     sort_units(trial)
-    trial_errors = validate_ledger(trial)
+    trial_errors = validate_ledger(trial, STORE_LIMITS)
     if trial_errors:
         raise ValidationError(
             f"the result of {task_id} would make the coverage ledger invalid", trial_errors

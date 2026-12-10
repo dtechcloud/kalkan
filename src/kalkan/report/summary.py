@@ -353,6 +353,10 @@ def build_summary(
                 "open": model.ledger_open,
                 "by_status": model.ledger,
                 "closed_by_siblings": model.ledger_sibling_closed,
+                "plan_level": model.plan_level,
+                "segments": model.segments,
+                "ceiling_deferred": model.ceiling_deferred,
+                "budget_scaled_from": model.budget_scaled_from,
             }
             if model.ledger is not None
             else None

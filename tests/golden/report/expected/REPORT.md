@@ -7,6 +7,7 @@
 | Hedef türü | Yerel klasör |
 | Git commit | — |
 | Profil | standard |
+| Kapsam | — |
 | Çalıştırma dili | tr |
 | Başlangıç | 2026-10-15 09:30 UTC |
 | Son güncelleme | 2026-10-15 12:00 UTC |

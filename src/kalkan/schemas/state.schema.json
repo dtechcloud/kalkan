@@ -145,6 +145,15 @@
             "minLength": 1
           },
           "description": "Optional: the target-relative folders or files of code that production does not load (run init --not-live, run set --not-live). The report marks a finding whose sinks are all there as template only."
+        },
+        "max_agent_tasks_ceiling": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional: the ceiling of the scaled deep budget of a segmented run (run init --max-agent-tasks); the default is 8000. The run uses only what its plan needs."
+        },
+        "allow_coarse": {
+          "type": "boolean",
+          "description": "Optional: a deep plan may fall to the folder or all level (run init --allow-coarse); without it a deep plan stays at the file or subsystem level, and units that do not fit are deferred."
         }
       }
     },
@@ -179,6 +188,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "Optional: tasks kept for poc_build when the PoC sandbox will run (one tenth of the budget, at least 2); part of the validation reserve, free after the poc phase."
+        },
+        "scaled_from": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Optional: the profile budget before plan:ledger scaled the budget of a segmented deep run."
         }
       }
     },

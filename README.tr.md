@@ -126,7 +126,9 @@ Terminalden: [hızlı başlangıçtaki](#denetim-1-komut) `kalkan-audit` kurulum
 |---|---|---|---|
 | `fast` | 40 | 1 | İlk bakış, küçük repolar |
 | `standard` | 150 | 2 | Varsayılan |
-| `deep` | 400 | 3 | Büyük veya kritik sistemler |
+| `deep` | 400, büyük hedefte büyür | 3 | Büyük veya kritik sistemler |
+
+`deep`, 120'den fazla kod dosyası olan bir hedefte kodu en çok 60 dosyalık segmentlere böler. Her segmenti ayrı bir recon göreviyle haritalar. Plan adımında bütçeyi file düzeyinin gerektirdiği kadar büyütür, en çok 8000 ajan görevi (`--max-agent-tasks N`). `deep` sessizce folder düzeyine inmez. Tavan yetmezse `run init` hiçbir ajan çalışmadan durur ve çözümleri söyler. Rapor her denetimin plan düzeyini gösterir, örneğin "Kapsam: file düzeyi · 64 segment". Büyük bir hedef binlerce ajan görevi sürebilir: token başına ödüyorsan `--max-usd` ver.
 
 Eski adlar `hizli`, `quick`, `standart` ve `derin` hâlâ çalışır.
 

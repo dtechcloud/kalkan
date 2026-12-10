@@ -30,8 +30,13 @@ import contextlib
 from collections.abc import Iterator
 from typing import Any, Final
 
-from kalkan.errors import ValidationError
-from kalkan.findings.ledger import canonical_coverage_id, is_canonical_ref, validate_ledger
+from kalkan.errors import StateError, ValidationError
+from kalkan.findings.ledger import (
+    STORE_LIMITS,
+    canonical_coverage_id,
+    is_canonical_ref,
+    validate_ledger,
+)
 from kalkan.run.cleaning import clean_text, safe_paths, unique
 from kalkan.run.runfiles import LEDGER_NAME, read_json, write_json
 from kalkan.run.state import RunContext, Transaction, transaction
@@ -77,10 +82,18 @@ def attack_class_ref(class_slug: str) -> str:
 
 
 def load_ledger(ctx: RunContext) -> list[dict[str, Any]]:
-    """Return the units of ``coverage-ledger.json`` (an empty list when there is none)."""
-    document = read_json(ctx.run_dir / LEDGER_NAME, 5 * 1024 * 1024)
-    if not isinstance(document, list):
+    """Return the units of ``coverage-ledger.json`` (an empty list when there is none).
+
+    Raises :class:`~kalkan.errors.StateError` when the file exists but cannot be read (for
+    example larger than :data:`kalkan.findings.ledger.STORE_LIMITS`). Before, such a file read as an
+    empty ledger, and the coverage of a large run was lost without an error.
+    """
+    path = ctx.run_dir / LEDGER_NAME
+    if not path.exists():
         return []
+    document = read_json(path, STORE_LIMITS.input_bytes)
+    if not isinstance(document, list):
+        raise StateError(f"{LEDGER_NAME} cannot be read (larger than the limit, or not a list)")
     return [unit for unit in document if isinstance(unit, dict)]
 
 
@@ -96,7 +109,7 @@ def save_ledger(ctx: RunContext, units: list[dict[str, Any]]) -> None:
     nothing when the ledger is invalid.
     """
     sort_units(units)
-    errors = validate_ledger(units)
+    errors = validate_ledger(units, STORE_LIMITS)
     if errors:
         raise ValidationError("the coverage ledger update would make the ledger invalid", errors)
     write_json(ctx.run_dir / LEDGER_NAME, units)

@@ -20,7 +20,7 @@ from typing import Any
 
 from kalkan.errors import KalkanError, ValidationError
 from kalkan.findings import quote_verify
-from kalkan.findings.ledger import validate_ledger_file
+from kalkan.findings.ledger import STORE_LIMITS, validate_ledger_file
 from kalkan.findings.validate import validate_findings_file
 from kalkan.schema.loader import load_schema
 from kalkan.schema.validator import parse_json_text, validate
@@ -141,7 +141,7 @@ def cmd_ledger_validate(args: argparse.Namespace) -> int:
         from kalkan.run.ids import resolve_run
 
         path = resolve_run(args.run) / "coverage-ledger.json"
-    messages = validate_ledger_file(path)
+    messages = validate_ledger_file(path, STORE_LIMITS)
     return _finish("ledger", messages, args.json)
 
 
