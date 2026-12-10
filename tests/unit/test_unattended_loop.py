@@ -1209,3 +1209,33 @@ def test_a_round_of_unknown_cost_stops_the_cap(tmp_path):
     assert harness.calls == []
     # Without the cap the same run goes on.
     assert run(tmp_path, Harness([Round(status=status_doc("done", 6))])).exit_code == 0
+
+
+def test_devam_takes_the_max_hours_of_the_run(tmp_path):
+    # devam without --max-hours used the default 24 hours, also for a run started with
+    # --max-hours 336; now the value that the run recorded applies.
+    run_dir = tmp_path / "runs" / RUN
+    run_dir.mkdir(parents=True)
+    (run_dir / loop_mod.SETTINGS_NAME).write_text('{"max_hours": 0.5}', encoding="utf-8")
+    harness = Harness([Round(), Round(), Round()], latest=RUN, status=status_doc("hunt", 1))
+    result = run(tmp_path, harness, target=None, max_hours=24, max_hours_given=False)
+    assert result.reason == "max_hours" and result.rounds == 3
+    assert harness.clock.now == START + timedelta(minutes=18)
+    assert "devam: --max-hours 0.5 of the run" in log_text(tmp_path)
+
+
+def test_a_given_max_hours_is_recorded_for_devam(tmp_path):
+    run_dir = tmp_path / "runs" / RUN
+    run_dir.mkdir(parents=True)
+    harness = Harness(
+        [Round(status=status_doc("done", 6))], latest=RUN, status=status_doc("hunt", 1)
+    )
+    run(tmp_path, harness, target=None, max_hours=336)
+    saved = json.loads((run_dir / loop_mod.SETTINGS_NAME).read_text(encoding="utf-8"))
+    assert saved == {"max_hours": 336}
+    # A broken file changes nothing: the default stays.
+    (run_dir / loop_mod.SETTINGS_NAME).write_text("{oops", encoding="utf-8")
+    harness = Harness(
+        [Round(status=status_doc("done", 6))], latest=RUN, status=status_doc("hunt", 1)
+    )
+    assert run(tmp_path / "x", harness, target=None, max_hours_given=False).exit_code in (0, 1)

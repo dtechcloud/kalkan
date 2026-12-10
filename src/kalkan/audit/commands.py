@@ -194,10 +194,10 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--max-hours",
         type=_hours,
-        default=loop_mod.DEFAULT_MAX_HOURS,
+        default=None,
         metavar="N",
-        help=f"agent mode: stop after N hours in total (default: {loop_mod.DEFAULT_MAX_HOURS:g}); "
-        "resume with devam",
+        help=f"agent mode: stop after N hours in total (default: {loop_mod.DEFAULT_MAX_HOURS:g}; "
+        "devam: the value of the run); resume with devam",
     )
     parser.add_argument(
         "--max-usd",

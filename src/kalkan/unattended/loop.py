@@ -80,6 +80,7 @@ from kalkan.run import usage as usage_mod
 from kalkan.unattended import auth as auth_mod
 from kalkan.unattended.hosts import Host
 from kalkan.unattended.limits import LimitInfo
+from kalkan.util.safe_io import atomic_write_json, read_text_bounded
 
 __all__ = [
     "BACKOFF_MINUTES",
@@ -228,6 +229,8 @@ _VOLATILE_KEYS: Final = frozenset(
 REASON_DONE: Final = "done"
 REASON_INCOMPLETE: Final = "incomplete"
 REASON_MAX_HOURS: Final = "max_hours"
+#: The file in the run folder that keeps the ``--max-hours`` of the unattended runs of the run.
+SETTINGS_NAME: Final = "unattended.json"
 REASON_NO_RUN: Final = "no_run"
 #: The bound run is gone (its folder was removed or replaced). Another run that moves
 #: ``runs/LATEST`` never gives this reason.
@@ -955,6 +958,9 @@ class UnattendedOptions:
     target: str | None
     profile: str = DEFAULT_PROFILE
     max_hours: float = DEFAULT_MAX_HOURS
+    #: False when the operator gave no ``--max-hours``: ``devam`` then takes the value that the
+    #: run recorded (:data:`SETTINGS_NAME`) instead of the default.
+    max_hours_given: bool = True
     round_hours: float = DEFAULT_ROUND_HOURS
     command: str = DEFAULT_COMMAND
     run_id: str | None = None
@@ -1088,6 +1094,7 @@ class UnattendedLoop:
         self._limits: list[dict[str, Any]] = []
         self._started = clock()
         self._deadline = self._started
+        self._max_hours = options.max_hours
         self._auth = auth_mod.detect_auth(os.environ if environ is None else environ)
 
     # -- public ---------------------------------------------------------------------------
@@ -1131,6 +1138,7 @@ class UnattendedLoop:
                 )
         run_id = self._run_id
         assert run_id is not None  # _create and _bind_existing bind a run or stop
+        self._sync_hours(run_id)
         prompt = resume_prompt(run_id, self._host.skill)
         while True:
             remaining = (self._deadline - self._clock()).total_seconds()
@@ -1398,6 +1406,39 @@ class UnattendedLoop:
         self._say(f"run {created.run_id} created")
         return None
 
+    def _sync_hours(self, run_id: str) -> None:
+        """Record the ``--max-hours`` of this session in the run, or take the recorded value.
+
+        ``devam`` without ``--max-hours`` used the default of 24 hours, also for a run that
+        started with ``--max-hours 336``: after a usage-limit reset past 24 hours the run
+        stopped with exit code 1. Now the value of the run (:data:`SETTINGS_NAME`) applies,
+        and a given ``--max-hours`` replaces it. The deadline counts from the start of this
+        session.
+        """
+        try:
+            path = ids.resolve_run(run_id, self._runs_dir) / SETTINGS_NAME
+        except (OSError, KalkanError):
+            return
+        if self.options.max_hours_given:
+            with contextlib.suppress(OSError, KalkanError):
+                atomic_write_json(path, {"max_hours": self._max_hours})
+            return
+        try:
+            data = json.loads(read_text_bounded(path, 4096))
+        except (OSError, KalkanError, ValueError):
+            return
+        value = data.get("max_hours") if isinstance(data, dict) else None
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+            and value > 0
+        ):
+            self._max_hours = float(value)
+            self._deadline = self._started + timedelta(hours=self._max_hours)
+            self._log.note(f"devam: --max-hours {_hours_text(self._max_hours)} of the run")
+            self._say(f"devam: the run's --max-hours {_hours_text(self._max_hours)} applies")
+
     def _bind_existing(self) -> UnattendedResult | None:
         """Bind to the run of ``devam``. Return a result when there is no run to resume."""
         options = self.options
@@ -1552,7 +1593,7 @@ class UnattendedLoop:
 
     def _stop_max_hours(self, status: RunStatus | None) -> UnattendedResult:
         message = (
-            f"stopped: --max-hours {_hours_text(self.options.max_hours)} passed after "
+            f"stopped: --max-hours {_hours_text(self._max_hours)} passed after "
             f"{self._rounds} rounds. The run is resumable. Resume with: "
         )
         return self._finish(EXIT_ERROR, REASON_MAX_HOURS, message + self._resume_hint(), status)
