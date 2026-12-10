@@ -561,3 +561,29 @@ def test_codex_refuses_max_usd(env, capsys):
     assert main([*argv, "--max-usd", "10"]) == EXIT_ERROR
     assert "--max-usd needs a host that reports the cost" in capsys.readouterr().err
     assert main(argv) == EXIT_OK
+
+
+def test_keep_awake_starts_caffeinate_only_on_macos(monkeypatch):
+    from kalkan.unattended import commands as unattended_commands
+
+    started = []
+
+    class FakeProcess:
+        pid = 4242
+
+    def popen(argv, **kwargs):
+        started.append(argv)
+        return FakeProcess()
+
+    monkeypatch.setattr(unattended_commands.subprocess, "Popen", popen)
+    monkeypatch.delenv(unattended_commands.NO_CAFFEINATE_ENV, raising=False)
+    messages = []
+    monkeypatch.setattr(unattended_commands.sys, "platform", "linux")
+    assert unattended_commands.keep_awake(messages.append) is None
+    monkeypatch.setattr(unattended_commands.sys, "platform", "darwin")
+    monkeypatch.setattr(unattended_commands.Path, "is_file", lambda self: True)
+    assert unattended_commands.keep_awake(messages.append).pid == 4242
+    assert started == [["/usr/bin/caffeinate", "-i", "-s", "-w", str(os.getpid())]]
+    assert "caffeinate keeps the Mac awake" in messages[0]
+    monkeypatch.setenv(unattended_commands.NO_CAFFEINATE_ENV, "1")
+    assert unattended_commands.keep_awake(messages.append) is None

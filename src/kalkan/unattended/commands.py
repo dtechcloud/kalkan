@@ -40,9 +40,12 @@ that it created and passes its own message function and command name.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
+import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -520,6 +523,9 @@ def start(
     with loop_mod.RunLog(launch.log_path).open() as log:
         tell(f"log: {launch.log_path.as_posix()}")
         unattended = _build_loop(options, host, launch.workdir, log, launch.runs_dir, say=say)
+        awake = keep_awake(tell)
+        if awake is not None:
+            log.note(f"caffeinate {awake.pid} keeps the Mac awake while kalkan runs")
         try:
             return unattended.run()
         except KeyboardInterrupt:
@@ -533,6 +539,45 @@ def start(
             else:
                 tell(f"interrupted. The run is resumable. Resume with: {hint}")
             return None
+        finally:
+            if awake is not None:
+                with contextlib.suppress(OSError):
+                    awake.terminate()
+
+
+#: The macOS tool that keeps the Mac awake (an absolute path: never a program from PATH).
+CAFFEINATE: Final = Path("/usr/bin/caffeinate")
+#: Set to 1 to start no ``caffeinate`` (tests, or an operator who manages sleep).
+NO_CAFFEINATE_ENV: Final = "KALKAN_NO_CAFFEINATE"
+
+
+def keep_awake(say: Callable[[str], None]) -> subprocess.Popen[bytes] | None:
+    """On macOS, start ``caffeinate -i -s -w <pid>`` and return it, else None.
+
+    A sleeping Mac stops the unattended loop: the reset time of a usage limit passes, and no
+    round starts until the Mac wakes. ``-i`` stops idle sleep, ``-s`` system sleep on AC power,
+    and ``-w`` ends caffeinate with this process. On battery with the lid closed, macOS still
+    sleeps; after the wake-up the loop starts the round within one minute (the wall clock
+    decides, :data:`kalkan.unattended.loop.SLEEP_CHUNK_SECONDS`).
+    """
+    if sys.platform != "darwin" or os.environ.get(NO_CAFFEINATE_ENV) == "1":
+        return None
+    if not CAFFEINATE.is_file():
+        return None
+    try:
+        process = subprocess.Popen(
+            [str(CAFFEINATE), "-i", "-s", "-w", str(os.getpid())],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return None
+    say(
+        "macOS: caffeinate keeps the Mac awake while kalkan runs (on battery with the lid "
+        "closed, macOS still sleeps; the next round then starts within a minute of the wake-up)"
+    )
+    return process
 
 
 def _cmd_unattended(args: argparse.Namespace) -> int:
