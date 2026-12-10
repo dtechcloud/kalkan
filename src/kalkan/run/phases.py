@@ -231,12 +231,40 @@ def sandbox_facts(ctx: RunContext) -> dict[str, Any]:
     }
 
 
+#: Classes whose proof needs the request pipeline (routing, authentication, authorization,
+#: tenant scoping, middleware): a ``deep`` run with a compose stack prefers an app-level PoC.
+APP_LEVEL_CLASSES: Final = frozenset(
+    {
+        "authn", "missing-authz", "idor", "multi-tenant", "csrf", "cors", "jwt",
+        "oauth-oidc-saml", "mass-assignment", "business-logic", "rate-limit-bruteforce",
+        "open-redirect", "sqli", "nosqli", "xss", "ssrf", "ssti", "path-traversal",
+        "file-upload", "graphql", "request-smuggling-crlf-cache", "security-misconfig",
+        "sensitive-data-exposure", "webhook-replay",
+    }
+)  # fmt: skip
+
+
+def app_level_preferred(ctx: RunContext, finding: dict[str, Any], facts: dict[str, Any]) -> bool:
+    """Return True when a ``poc_build`` task should try the app level first: a ``deep`` run, a
+    compose stack in the target, the build network allowed (``--allow-build-network``), and a
+    finding class of :data:`APP_LEVEL_CLASSES`. Before, the prompt allowed the app level only
+    when a unit harness could not reach the code, and every PoC of a measured deep audit with a
+    ready compose stack was a unit PoC (17 of 17)."""
+    return (
+        ctx.options["profile"] == "deep"
+        and bool(facts.get("compose_files"))
+        and bool(ctx.options.get("allow_build_network"))
+        and finding.get("class") in APP_LEVEL_CLASSES
+    )
+
+
 def _enter_poc(ctx: RunContext) -> dict[str, dict[str, Any]]:
     ready, _ = sandbox_status(ctx)
     if not ready:
         return {"poc:skip": _pending()}
     from kalkan.run.steps import code_findings  # noqa: PLC0415 - avoids a long import chain
 
+    facts = sandbox_facts(ctx)
     for task_id, finding in code_findings(ctx):
         if budget.available(ctx.state, "poc_build") < 1:
             break
@@ -249,7 +277,8 @@ def _enter_poc(ctx: RunContext) -> dict[str, dict[str, Any]]:
                 "finding": finding,
                 "verify_task": task_id,
                 "tech": run_tech(ctx),
-                **sandbox_facts(ctx),
+                **facts,
+                "app_level_preferred": app_level_preferred(ctx, finding, facts),
             },
             priority=60,
             dedupe_key=f"poc:{finding['id']}",
