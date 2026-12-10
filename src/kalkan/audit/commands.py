@@ -58,7 +58,7 @@ from kalkan.audit import summary as summary_mod
 from kalkan.errors import KalkanError
 from kalkan.run import ids
 from kalkan.run import segments as segments_mod
-from kalkan.run.commands import _positive_int, segments_notice
+from kalkan.run.commands import _positive_int, _read_manifest, history_notice, segments_notice
 from kalkan.run.init import init_run
 from kalkan.run.segments import load_segments
 from kalkan.run.state import MODE_AGENTS, MODE_TOOLS_ONLY, RunContext, load_context, run_mode
@@ -383,6 +383,9 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         segment_count = len(load_segments(ctx.run_dir))
         if segment_count:
             _say(segments_notice(segment_count, ctx.options))
+        notice = history_notice(_read_manifest(ctx))
+        if notice:
+            _say(notice)
         if args.no_latest:
             _say("runs/LATEST is unchanged: resume this run only with its ID")
     else:

@@ -122,7 +122,7 @@ from kalkan.schema.loader import shared_schema
 from kalkan.schema.validator import validate
 from kalkan.tools.platform import find_on_path
 from kalkan.util import paths
-from kalkan.util.safe_io import atomic_write_json, read_bounded
+from kalkan.util.safe_io import atomic_write_json, read_bounded, read_text_bounded
 from kalkan.util.text import escape_unsafe_diagnostic_characters
 from kalkan.util.winpath import (
     LONG_PATH_CONDITION,
@@ -1066,6 +1066,36 @@ def _remove_tree(path: Path) -> None:
             shutil.rmtree(path, onerror=retry)
 
 
+#: ``gitdir:`` of a linked worktree: ``<main checkout>/.git/worktrees/<name>``.
+_WORKTREE_GITDIR: Final = re.compile(r"(?:^|/)\.git/worktrees/[^/]+/?$")
+WORKTREE_HISTORY: Final = (
+    "the target is a git worktree: its history lives in the main checkout outside the target, "
+    "and kalkan never follows a gitdir outside the target (it could name another repository or "
+    "a network share); gitleaks-history and kingfisher-history do not run. To scan the history, "
+    "audit the main checkout, or a clone of it (git clone <main checkout> <folder>)"
+)
+
+
+def is_worktree(folder: Path) -> bool:
+    """Return True when ``folder/.git`` is the file of a linked git worktree.
+
+    Lexical only: the ``gitdir:`` value is read but never opened, so a UNC path in it causes no
+    network access.
+    """
+    entry = folder / ".git"
+    try:
+        if entry.is_symlink() or not entry.is_file():
+            return False
+        text = read_text_bounded(entry, 4096)
+    except (OSError, KalkanError):
+        return False
+    first = text.splitlines()[0].strip() if text else ""
+    if not first.startswith("gitdir:"):
+        return False
+    value = first[len("gitdir:") :].strip().replace("\\", "/")
+    return bool(value) and _WORKTREE_GITDIR.search(value) is not None
+
+
 def _local_history(
     folder: Path, run_dir: Path, timeout_seconds: int
 ) -> tuple[Path | None, dict[str, str]]:
@@ -1079,6 +1109,8 @@ def _local_history(
             "detail": "the target folder is not the root of a git work tree (no .git entry)",
         }
     git_folder = _git_folder(folder)
+    if git_folder is None and is_worktree(folder):
+        return None, {"status": "failed", "detail": WORKTREE_HISTORY}
     if git_folder is None:
         return None, {
             "status": "failed",

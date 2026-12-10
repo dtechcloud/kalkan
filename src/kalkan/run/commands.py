@@ -572,6 +572,14 @@ def segments_notice(count: int, options: dict[str, Any]) -> str:
     )
 
 
+def history_notice(manifest: dict[str, Any]) -> str | None:
+    """Return the warning line of a history copy that failed (for example a git worktree)."""
+    history = manifest.get("history")
+    if not isinstance(history, dict) or history.get("status") != "failed":
+        return None
+    return f"Warning: the git history is not scanned: {history.get('detail')}"
+
+
 def _read_manifest(ctx: RunContext) -> dict[str, Any]:
     try:
         data = json.loads(read_text_bounded(ctx.run_dir / MANIFEST_NAME))
@@ -614,6 +622,7 @@ def _cmd_run_init(args: argparse.Namespace) -> int:
         "neutralized": manifest.get("neutralized_count", 0),
         "latest": args.latest,
         "segments": segment_count,
+        "history": manifest.get("history"),
     }
     if args.ref is not None:
         output["requested_ref"] = args.ref
@@ -641,6 +650,9 @@ def _cmd_run_init(args: argparse.Namespace) -> int:
         print("Mode: tools-only (the agent phases are skipped; no agent task runs).")
     if segment_count:
         print(segments_notice(segment_count, ctx.options))
+    notice = history_notice(manifest)
+    if notice:
+        print(notice)
     print(f"Phase: {ctx.phase}. Next: kalkan run next --run {ctx.run_id}")
     return EXIT_OK
 
