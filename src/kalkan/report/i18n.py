@@ -183,6 +183,8 @@ _TR: Final[dict[str, str]] = {
     "indirir) veya hedefte bir `vendor/` klasörü. İkisi de gosec'e tam tip bilgisi verir.",
     "gaps_packages_fix_govulncheck": "Çözüm: `kalkan sca reach --online` (hedefin Go "
     "modüllerini indirir) veya hedefte bir `vendor/` klasörü.",
+    "gaps_history": "Git geçmişi taranmadı, gitleaks-history ve kingfisher-history çalışmadı. "
+    "Neden: {reason}.",
     "gaps_long_paths": "{n} dosyanın tam yolu {limit} veya daha fazla karakter. Opengrep bu "
     "dosyaları uyarı vermeden atlayabilir. Sebep: Opengrep'in çekirdek programı uzun yolları "
     "desteklemiyor. LongPathsEnabled=1 bu sınırı kaldırmıyor.",
@@ -526,6 +528,7 @@ _TR: Final[dict[str, str]] = {
     "exec_gap_skipped": "`{engine}` {n} dosyayı atladı.",
     "exec_gap_packages": "`{engine}` {n} Go paketini tam yükleyemedi.",
     "exec_gap_long_paths": "{n} dosyanın yolu çok uzun. Opengrep bu dosyaları atlayabilir.",
+    "exec_gap_history": "Git geçmişi taranmadı (gitleaks-history ve kingfisher-history çalışmadı).",
     "exec_gaps_detail": "Ayrıntılar tam raporun 2.6 bölümünde.",
     "exec_warnings": "{n} uyarı var. Liste tam raporun A.4 bölümünde.",
     "exec_cov_limits": "Sınırlar",
@@ -673,6 +676,8 @@ _EN: Final[dict[str, str]] = {
     "the target) or a `vendor/` folder in the target. Both give gosec full type information.",
     "gaps_packages_fix_govulncheck": "Fix: `kalkan sca reach --online` (downloads the Go "
     "modules of the target) or a `vendor/` folder in the target.",
+    "gaps_history": "The git history was not scanned: gitleaks-history and kingfisher-history "
+    "did not run. Reason: {reason}.",
     "gaps_long_paths": "Files with an absolute path of {limit} or more characters: {n}. Opengrep "
     "may skip them without a warning. Cause: the Opengrep core program is not long-path aware. "
     "LongPathsEnabled=1 does not lift this limit.",
@@ -1019,6 +1024,8 @@ _EN: Final[dict[str, str]] = {
     "exec_gap_skipped": "`{engine}`: files skipped: {n}.",
     "exec_gap_packages": "`{engine}`: Go packages not fully loaded: {n}.",
     "exec_gap_long_paths": "Files with a very long path: {n}. Opengrep may skip them.",
+    "exec_gap_history": "The git history was not scanned (gitleaks-history and "
+    "kingfisher-history did not run).",
     "exec_gaps_detail": "Section 2.6 of the full report has the details.",
     "exec_warnings": "Warnings: {n}. Section A.4 of the full report lists them.",
     "exec_cov_limits": "Limits",

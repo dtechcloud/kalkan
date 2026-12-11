@@ -369,6 +369,9 @@ class ReportModel:
     unchecked_manifests: list[UncheckedManifest] = field(default_factory=list)
     database_gaps: list[DatabaseGap] = field(default_factory=list)
     scan_gaps: list[ScanGap] = field(default_factory=list)
+    #: Why the run has no history copy (``history.detail`` of a ``failed`` copy, for example a
+    #: git worktree); empty when the history copy worked or the target is no git work tree.
+    history_gap: str = ""
     #: ``{count, limit, condition, paths, root_length, long_paths_enabled}`` of the manifest.
     long_paths: dict[str, Any] | None = None
     hunt_done: int = 0
@@ -654,6 +657,9 @@ def _load_manifest(model: ReportModel, run_dir: Path) -> None:
         model.deployment_files = frozenset(_strings(deployments.get("files")))
     if isinstance(manifest, Mapping) and isinstance(manifest.get("tech"), list):
         model.tech = sorted({_text(item) for item in manifest["tech"] if _text(item)})
+    history = manifest.get("history") if isinstance(manifest, Mapping) else None
+    if isinstance(history, Mapping) and history.get("status") == "failed":
+        model.history_gap = _text(history.get("detail"))
     long_paths = manifest.get("long_paths") if isinstance(manifest, Mapping) else None
     count = _int(long_paths.get("count")) if isinstance(long_paths, Mapping) else None
     if isinstance(long_paths, Mapping) and count:

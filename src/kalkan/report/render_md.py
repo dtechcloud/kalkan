@@ -508,6 +508,8 @@ def _gaps(doc: _Doc, model: ReportModel) -> None:
                 doc.add(t(lang, "gaps_packages_more", n=gap.package_count - len(gap.packages)))
             if fix:
                 doc.add(t(lang, fix))
+    if model.history_gap:
+        doc.add(t(lang, "gaps_history", reason=md_inline(model.history_gap)))
     if model.long_paths:
         info = model.long_paths
         parts = [t(lang, "gaps_long_paths", n=info["count"], limit=info["limit"])]

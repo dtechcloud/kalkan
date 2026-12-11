@@ -1315,6 +1315,8 @@ def _gap_lines(page: _Exec) -> list[str]:
             lines.append(page.ui("exec_gap_packages", engine=gap.engine, n=gap.package_count))
     if model.long_paths:
         lines.append(page.ui("exec_gap_long_paths", n=model.long_paths["count"]))
+    if model.history_gap:
+        lines.append(page.ui("exec_gap_history"))
     return lines
 
 

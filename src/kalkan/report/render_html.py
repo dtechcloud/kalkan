@@ -844,6 +844,8 @@ def _gaps(page: _Page, model: ReportModel) -> None:
                 page.add(f'<p class="note">{more}</p>')
             if fix:
                 page.add(f"<p>{page.tr(fix)}</p>")
+    if model.history_gap:
+        page.add(f"<p>{page.tr('gaps_history', reason=model.history_gap)}</p>")
     if model.long_paths:
         info = model.long_paths
         parts = [page.tr("gaps_long_paths", n=info["count"], limit=info["limit"])]
