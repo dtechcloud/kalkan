@@ -169,9 +169,10 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--max-hours",
         type=_hours,
-        default=loop_mod.DEFAULT_MAX_HOURS,
+        default=None,
         metavar="N",
-        help=f"stop after N hours in total (default: {loop_mod.DEFAULT_MAX_HOURS:g})",
+        help=f"stop after N hours in total (default: {loop_mod.DEFAULT_MAX_HOURS:g}; devam: the "
+        "value of the run)",
     )
     parser.add_argument(
         "--max-usd",
@@ -419,7 +420,7 @@ def prepare(
     run_id: str | None = None,
     profile: str | None = None,
     latest: bool = True,
-    max_hours: float = loop_mod.DEFAULT_MAX_HOURS,
+    max_hours: float | None = None,
     round_hours: float = loop_mod.DEFAULT_ROUND_HOURS,
     host_name: str = "claude",
     log_dir: Path | None = None,
@@ -453,7 +454,8 @@ def prepare(
     options = loop_mod.UnattendedOptions(
         target=normalized,
         profile=profile or loop_mod.DEFAULT_PROFILE,
-        max_hours=max_hours,
+        max_hours=loop_mod.DEFAULT_MAX_HOURS if max_hours is None else max_hours,
+        max_hours_given=max_hours is not None,
         round_hours=round_hours,
         command=command,
         run_id=run_id,
