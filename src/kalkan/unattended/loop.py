@@ -31,9 +31,11 @@ skill prefix comes from the host: ``/kalkan`` for Claude Code, ``$kalkan`` for C
    gives a wait until the reset plus :data:`RESET_MARGIN`. A round with progress (a later
    phase, or more finished tasks or steps) starts the next round at once and resets the
    backoff. A round without progress waits 5, 10, 20, 40, 60, then 60 minutes.
-6. The loop sleeps in chunks of at most 5 minutes and logs every wake-up. It never sleeps past
-   ``--max-hours``. When the next round would start after that limit, it stops with exit
-   code 1 and says how to resume.
+6. The loop sleeps in chunks of at most 1 minute and checks the wall clock after each one, so a
+   Mac that slept past a reset time starts the round within a minute of its wake-up; on macOS
+   ``kalkan unattended`` also runs ``caffeinate`` (:func:`kalkan.unattended.commands.keep_awake`).
+   The loop logs every wake-up and never sleeps past ``--max-hours``. When the next round
+   would start after that limit, it stops with exit code 1 and says how to resume.
 7. ``--max-usd`` caps the cost of the run (the sum of ``total_cost_usd`` in ``usage.jsonl``,
    over every session). Before each round the loop stops (``max_usd``, exit code 1) when the
    cap is reached, or when the last round ended with the result ``error_max_budget_usd``.
@@ -128,8 +130,10 @@ DEFAULT_MAX_HOURS: Final = 24.0
 DEFAULT_ROUND_HOURS: Final = 6.0
 #: The loop wakes up this long after a reported reset time.
 RESET_MARGIN: Final = timedelta(minutes=2)
-#: The longest single sleep. The loop checks the wall clock after each one.
-SLEEP_CHUNK_SECONDS: Final = 300.0
+#: The longest single sleep. The loop checks the wall clock after each one. On macOS
+#: ``time.sleep`` counts a clock that stops while the Mac sleeps: a chunk of 300 s let a round
+#: start up to 5 minutes after a wake-up past the reset time, so the chunk is 60 s now.
+SLEEP_CHUNK_SECONDS: Final = 60.0
 #: Waits after rounds without progress and without a reset time. The last value repeats.
 BACKOFF_MINUTES: Final = (5, 10, 20, 40, 60)
 #: The loop starts no round when less time than this is left before ``--max-hours``.
