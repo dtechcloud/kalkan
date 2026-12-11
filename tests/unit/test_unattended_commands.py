@@ -583,7 +583,8 @@ def test_keep_awake_starts_caffeinate_only_on_macos(monkeypatch):
     monkeypatch.setattr(unattended_commands.sys, "platform", "darwin")
     monkeypatch.setattr(unattended_commands.Path, "is_file", lambda self: True)
     assert unattended_commands.keep_awake(messages.append).pid == 4242
-    assert started == [["/usr/bin/caffeinate", "-i", "-s", "-w", str(os.getpid())]]
+    caffeinate = str(unattended_commands.CAFFEINATE)  # backslashes on a Windows runner
+    assert started == [[caffeinate, "-i", "-s", "-w", str(os.getpid())]]
     assert "caffeinate keeps the Mac awake" in messages[0]
     monkeypatch.setenv(unattended_commands.NO_CAFFEINATE_ENV, "1")
     assert unattended_commands.keep_awake(messages.append) is None
