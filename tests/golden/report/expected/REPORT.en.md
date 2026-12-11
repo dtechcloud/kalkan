@@ -7,6 +7,7 @@
 | Target kind | Local folder |
 | Git commit | — |
 | Profile | standard |
+| Scope | — |
 | Run language | tr |
 | Started | 2026-10-15 09:30 UTC |
 | Last update | 2026-10-15 12:00 UTC |

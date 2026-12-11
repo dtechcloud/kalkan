@@ -67,6 +67,7 @@ from kalkan.findings.merge import (
 from kalkan.findings.severity import from_label, rank
 from kalkan.findings.taxonomy import get_class
 from kalkan.findings.validate import validate_findings
+from kalkan.report import i18n
 from kalkan.resources import home
 from kalkan.run.budget import PROFILE_ALIASES
 from kalkan.run.state import PHASES, load_state, parse_task_id
@@ -106,6 +107,13 @@ SEVERITY_ORDER: Final = ("critical", "high", "medium", "low", "info")
 #: The report lists at most this many tool results per engine; the rest stay in candidates.json.
 MAX_TOOL_ROWS_PER_ENGINE: Final = 200
 LEDGER_NAME: Final = "coverage-ledger.json"
+SEGMENTS_NAME: Final = "segments.json"
+#: Plan unit levels, fine to coarse (kalkan.run.plan.LEVELS), and the coarse ones.
+PLAN_LEVELS: Final = ("surface", "file", "subsystem", "folder", "all")
+COARSE_LEVELS: Final = frozenset({"folder", "all"})
+#: The deferral reason of a unit beyond the ceiling of a scaled deep budget
+#: (kalkan.run.plan.REASON_CEILING).
+CEILING_REASON: Final = "deep_budget_ceiling_reached"
 STATE_NAME: Final = "state.json"
 MANIFEST_NAME: Final = "target-manifest.json"
 OPEN_LEDGER_STATUSES: Final = frozenset({"planned", "in_progress", "deferred", "blocked"})
@@ -334,6 +342,15 @@ class ReportModel:
     dead_tasks: int = 0
     engines: list[EngineRun] = field(default_factory=list)
     ledger: dict[str, int] | None = None
+    #: The unit level of the plan (``surface``, ``file``, ``subsystem``, ``folder`` or ``all``;
+    #: the most frequent level of the planned units), None without a ledger.
+    plan_level: str | None = None
+    #: Segments of a segmented ``deep`` run (``segments.json``, kalkan.run.segments).
+    segments: int = 0
+    #: Units deferred at the ceiling of a scaled ``deep`` budget.
+    ceiling_deferred: int = 0
+    #: The profile budget before ``plan:ledger`` scaled it (``budget.scaled_from``).
+    budget_scaled_from: int | None = None
     #: ``covered`` units that were ``blocked`` until the critic closed them from sibling coverage.
     ledger_sibling_closed: int = 0
     findings_available: bool = False
@@ -596,6 +613,7 @@ def _apply_state(model: ReportModel, state: Mapping[str, Any], run_dir: Path) ->
     maximum, used = _int(budget.get("max_agent_tasks")), _int(budget.get("used_agent_tasks"))
     if maximum is not None and used is not None:
         model.budget = {"max": maximum, "used": used}
+    model.budget_scaled_from = _int(budget.get("scaled_from"))
     tasks = state.get("tasks") if isinstance(state.get("tasks"), Mapping) else {}
     model.dead_tasks = sum(
         1 for task in tasks.values() if isinstance(task, Mapping) and task.get("status") == "dead"
@@ -993,13 +1011,30 @@ def _load_ledger(model: ReportModel, run_dir: Path) -> None:
         model.warnings.append(f"{LEDGER_NAME}: not an array of units")
         return
     counts: dict[str, int] = {}
+    levels: dict[str, int] = {}
     for unit in units:
         if isinstance(unit, Mapping):
             status = _text(unit.get("status")) or "unknown"
             counts[status] = counts.get(status, 0) + 1
             if status == "covered" and _sibling_closure(unit):
                 model.ledger_sibling_closed += 1
+            book = unit.get("kalkan") if isinstance(unit.get("kalkan"), Mapping) else {}
+            level = book.get("level")
+            if book.get("origin") == "plan" and level in PLAN_LEVELS:
+                levels[level] = levels.get(level, 0) + 1
+            unresolved = unit.get("unresolved")
+            if (
+                status == "deferred"
+                and isinstance(unresolved, list)
+                and CEILING_REASON in unresolved
+            ):
+                model.ceiling_deferred += 1
     model.ledger = dict(sorted(counts.items()))
+    if levels:
+        model.plan_level = max(levels, key=lambda key: (levels[key], -PLAN_LEVELS.index(key)))
+    segments = _read(model, run_dir, SEGMENTS_NAME, missing=False)
+    items = segments.get("segments") if isinstance(segments, Mapping) else None
+    model.segments = len(items) if isinstance(items, list) else 0
 
 
 def _sibling_closure(unit: Mapping[str, Any]) -> bool:
@@ -1181,11 +1216,33 @@ def _state_reasons(model: ReportModel) -> list[tuple[str, dict[str, Any]]]:
         reasons.append(("partial_reason", {"reason": model.incomplete_reason}))
     if model.unvalidated:
         reasons.append(("partial_unvalidated", {"n": len(model.unvalidated)}))
+    if model.profile == "deep" and model.plan_level in COARSE_LEVELS:
+        reasons.append(("partial_coarse_plan", {"level": model.plan_level}))
     if model.ledger_open:
         reasons.append(("partial_ledger_open", {"n": model.ledger_open}))
     if model.dead_tasks:
         reasons.append(("partial_dead_tasks", {"n": model.dead_tasks}))
     return reasons
+
+
+def scope_text(model: ReportModel, lang: str) -> str:
+    """Return the plain text of the plan scope: the level, the segments, the scaled budget, the
+    units deferred at the ceiling and, for a coarse level, that the audit is no deep audit.
+    Empty without a plan level."""
+    if not model.plan_level:
+        return ""
+    parts = [i18n.t(lang, "scope_level", level=model.plan_level)]
+    if model.plan_level in COARSE_LEVELS:
+        parts[0] += " — " + i18n.t(lang, "scope_not_deep")
+    if model.segments:
+        parts.append(i18n.t(lang, "scope_segments", n=model.segments))
+    if model.budget_scaled_from is not None and model.budget:
+        parts.append(
+            i18n.t(lang, "scope_scaled", before=model.budget_scaled_from, after=model.budget["max"])
+        )
+    if model.ceiling_deferred:
+        parts.append(i18n.t(lang, "scope_ceiling", n=model.ceiling_deferred))
+    return " · ".join(parts)
 
 
 def build_model(

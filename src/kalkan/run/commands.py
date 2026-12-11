@@ -29,9 +29,11 @@ from typing import Any
 
 from kalkan.errors import UnsafeInputError, ValidationError
 from kalkan.run import budget, queue
+from kalkan.run import segments as segments_mod
 from kalkan.run.clean import refuse_cleaned
 from kalkan.run.ids import resolve_run
 from kalkan.run.init import MANIFEST_NAME, init_run
+from kalkan.run.segments import DEFAULT_CEILING, load_segments
 from kalkan.run.state import (
     DOCKER_MODES,
     LANGUAGES,
@@ -188,6 +190,18 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         action="store_false",
         help="do not record the new run in runs/LATEST; name it with --run <run-id> in every "
         "later command (parallel audits, scripts)",
+    )
+    init.add_argument(
+        "--max-agent-tasks",
+        type=_positive_int,
+        default=None,
+        metavar="N",
+        help=segments_mod.MAX_TASKS_HELP,
+    )
+    init.add_argument(
+        "--allow-coarse",
+        action="store_true",
+        help=segments_mod.COARSE_HELP,
     )
     init.add_argument(
         "--tools-only",
@@ -538,6 +552,26 @@ def _print_status(summary: dict[str, Any]) -> None:
 # run commands
 
 
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not an integer: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
+def segments_notice(count: int, options: dict[str, Any]) -> str:
+    """Return the line that tells the operator about a segmented deep run (before any agent)."""
+    ceiling = options.get("max_agent_tasks_ceiling") or DEFAULT_CEILING
+    return (
+        f"Deep audit of a large target: {count} segments. kalkan maps each segment with its own "
+        f"recon task and raises the budget at the plan step as far as the file level needs, at "
+        f"most {ceiling} agent tasks (--max-agent-tasks). Expect thousands of agent tasks."
+    )
+
+
 def _read_manifest(ctx: RunContext) -> dict[str, Any]:
     try:
         data = json.loads(read_text_bounded(ctx.run_dir / MANIFEST_NAME))
@@ -559,8 +593,11 @@ def _cmd_run_init(args: argparse.Namespace) -> int:
         mode=MODE_TOOLS_ONLY if getattr(args, "tools_only", False) else MODE_AGENTS,
         live_paths=args.live,
         not_live_paths=args.not_live,
+        max_agent_tasks=args.max_agent_tasks,
+        allow_coarse=args.allow_coarse,
     )
     manifest = _read_manifest(ctx)
+    segment_count = len(load_segments(ctx.run_dir))
     excluded = {
         item["class"]: item["count"] for item in manifest.get("excluded", []) if item.get("count")
     }
@@ -576,6 +613,7 @@ def _cmd_run_init(args: argparse.Namespace) -> int:
         "excluded": excluded,
         "neutralized": manifest.get("neutralized_count", 0),
         "latest": args.latest,
+        "segments": segment_count,
     }
     if args.ref is not None:
         output["requested_ref"] = args.ref
@@ -601,6 +639,8 @@ def _cmd_run_init(args: argparse.Namespace) -> int:
     print("Tech: " + (", ".join(output["tech"]) or "none detected"))
     if run_mode(ctx.state) == MODE_TOOLS_ONLY:
         print("Mode: tools-only (the agent phases are skipped; no agent task runs).")
+    if segment_count:
+        print(segments_notice(segment_count, ctx.options))
     print(f"Phase: {ctx.phase}. Next: kalkan run next --run {ctx.run_id}")
     return EXIT_OK
 

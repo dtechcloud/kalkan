@@ -102,6 +102,7 @@ from kalkan import resources
 from kalkan.errors import KalkanError, StateError, ToolError, UnsafeInputError, ValidationError
 from kalkan.findings.deployment import check_live_paths, scan_deployments
 from kalkan.run import budget, events, ids, tech
+from kalkan.run import segments as segments_mod
 from kalkan.run.lock import run_lock
 from kalkan.run.state import (
     DOCKER_MODES,
@@ -1186,6 +1187,8 @@ def init_run(
     mode: str = MODE_AGENTS,
     live_paths: Sequence[str] | None = None,
     not_live_paths: Sequence[str] | None = None,
+    max_agent_tasks: int | None = None,
+    allow_coarse: bool = False,
 ) -> RunContext:
     """Create a run for ``target`` (a local folder or a git URL) and return its context.
 
@@ -1206,6 +1209,15 @@ def init_run(
     :func:`clone_repository` and :func:`checkout_ref`.
     """
     canonical = _check_options(profile, lang, max_parallel, docker, allow_build_network, mode)
+    if max_agent_tasks is not None and (
+        isinstance(max_agent_tasks, bool)
+        or not isinstance(max_agent_tasks, int)
+        or max_agent_tasks < budget.PROFILES[canonical].max_agent_tasks
+    ):
+        raise ValidationError(
+            "max_agent_tasks must be an integer of at least "
+            f"{budget.PROFILES[canonical].max_agent_tasks} (the {canonical} budget)"
+        )
     try:
         check_live_paths(live_paths or ())
         check_live_paths(not_live_paths or (), option="--not-live")
@@ -1307,6 +1319,18 @@ def init_run(
             )
         except ValueError as exc:
             raise ValidationError(str(exc)) from None
+        segments: list[dict[str, Any]] = []
+        if canonical == "deep" and not tools_only and not allow_coarse:
+            segments = segments_mod.plan_segments(run_dir / TARGET_DIRNAME, exclude=not_live)
+            problem = segments_mod.check_ceiling(
+                segments,
+                budget.PROFILES[canonical].max_agent_tasks,
+                max_agent_tasks or segments_mod.DEFAULT_CEILING,
+            )
+            if problem:
+                raise ValidationError(problem)
+            if segments:
+                segments_mod.write_segments(run_dir, segments)
         errors = validate(manifest, shared_schema("target-manifest"), "$manifest")
         if errors:  # pragma: no cover - a bug in this module
             raise StateError(f"internal error: invalid target manifest: {errors[0]}")
@@ -1346,6 +1370,8 @@ def init_run(
                 **({"mode": mode} if tools_only else {}),
                 **({"live_paths": live} if live else {}),
                 **({"not_live_paths": not_live} if not_live else {}),
+                **({"max_agent_tasks_ceiling": max_agent_tasks} if max_agent_tasks else {}),
+                **({"allow_coarse": True} if allow_coarse else {}),
             },
             "budget": budget.initial_budget(canonical, poc=_sandbox_expected(docker, tools_only)),
             "phase": "deterministic",

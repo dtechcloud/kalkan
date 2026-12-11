@@ -57,7 +57,10 @@ from kalkan.audit import preflight
 from kalkan.audit import summary as summary_mod
 from kalkan.errors import KalkanError
 from kalkan.run import ids
+from kalkan.run import segments as segments_mod
+from kalkan.run.commands import _positive_int, segments_notice
 from kalkan.run.init import init_run
+from kalkan.run.segments import load_segments
 from kalkan.run.state import MODE_AGENTS, MODE_TOOLS_ONLY, RunContext, load_context, run_mode
 from kalkan.tools.doctor import DoctorReport
 from kalkan.unattended import commands as unattended
@@ -153,6 +156,18 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         help="new run only: report language, en (default) or tr (Turkish, with an English "
         "version on request)",
+    )
+    parser.add_argument(
+        "--max-agent-tasks",
+        type=_positive_int,
+        default=None,
+        metavar="N",
+        help="new run only: " + segments_mod.MAX_TASKS_HELP,
+    )
+    parser.add_argument(
+        "--allow-coarse",
+        action="store_true",
+        help="new run only: " + segments_mod.COARSE_HELP,
     )
     parser.add_argument(
         "--allow-build-network",
@@ -360,9 +375,14 @@ def _cmd_audit(args: argparse.Namespace) -> int:
             live_paths=args.live,
             not_live_paths=args.not_live,
             allow_build_network=args.allow_build_network,
+            max_agent_tasks=args.max_agent_tasks,
+            allow_coarse=args.allow_coarse,
         )
         outcome.run = ctx
         _say(f"run {ctx.run_id} created: {ctx.run_dir.absolute().as_posix()}")
+        segment_count = len(load_segments(ctx.run_dir))
+        if segment_count:
+            _say(segments_notice(segment_count, ctx.options))
         if args.no_latest:
             _say("runs/LATEST is unchanged: resume this run only with its ID")
     else:

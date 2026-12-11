@@ -33,6 +33,12 @@ Hunt waves (:func:`hunt_wave_cap`): one hunt task expects :data:`VERIFY_PER_HUNT
 so a wave plans at most ``(remaining - critic reserve left - review reserve left) //
 (1 + VERIFY_PER_HUNT)`` hunt tasks, and never more than :func:`available` allows for ``hunt``.
 
+Scaled ``deep`` budget (:func:`scaled_max_tasks`, :func:`scale_budget`): a segmented ``deep``
+run (:mod:`kalkan.run.segments`) raises ``max_agent_tasks`` at ``plan:ledger`` to the smallest
+value whose :func:`hunt_wave_cap` fits the hunt tasks of the plan, at most the ceiling. The
+critic reserve becomes the planned critic tasks, the PoC reserve one tenth of the new value,
+and ``budget.scaled_from`` keeps the profile value.
+
 Only tasks with ``counts_against_budget: true`` count. ``used_agent_tasks`` grows when such a
 task is created and never shrinks: a dead task still used agent runs.
 
@@ -74,6 +80,8 @@ __all__ = [
     "review_reserve",
     "review_reserve_left",
     "reviews_enabled",
+    "scale_budget",
+    "scaled_max_tasks",
     "sca_reach_cap",
     "validation_reserve",
     "validation_reserve_left",
@@ -275,6 +283,48 @@ def hunt_wave_cap(state: Mapping[str, Any]) -> int:
         - poc_reserve_left(state),
     )
     return min(available(state, "hunt"), room // (1 + VERIFY_PER_HUNT))
+
+
+def _with_budget(state: Mapping[str, Any], max_tasks: int, critics: int) -> dict[str, Any]:
+    budget = dict(state["budget"])
+    budget["max_agent_tasks"] = max_tasks
+    budget["reserve_critic"] = max(budget["reserve_critic"], critics)
+    if "reserve_poc" in budget:
+        budget["reserve_poc"] = max(POC_RESERVE_MIN, max_tasks // POC_RESERVE_DIVISOR)
+    return {**state, "budget": budget}
+
+
+def scaled_max_tasks(
+    state: Mapping[str, Any], hunt_tasks: int, critics: int, ceiling: int
+) -> int | None:
+    """Return the smallest ``max_agent_tasks`` (from the current value up to ``ceiling``) whose
+    :func:`hunt_wave_cap` is at least ``hunt_tasks`` with a critic reserve of ``critics``; None
+    when even ``ceiling`` is too small."""
+    low = state["budget"]["max_agent_tasks"]
+    if hunt_wave_cap(_with_budget(state, low, critics)) >= hunt_tasks:
+        return low
+    if ceiling <= low or hunt_wave_cap(_with_budget(state, ceiling, critics)) < hunt_tasks:
+        return None
+    high = ceiling
+    while high - low > 1:  # hunt_wave_cap grows with max_agent_tasks
+        middle = (low + high) // 2
+        if hunt_wave_cap(_with_budget(state, middle, critics)) >= hunt_tasks:
+            high = middle
+        else:
+            low = middle
+    return high
+
+
+def scale_budget(state: dict[str, Any], max_tasks: int, critics: int) -> None:
+    """Raise the budget of ``state`` in place to ``max_tasks`` with a critic reserve of
+    ``critics`` (module docstring); ``budget.scaled_from`` keeps the first value."""
+    budget = state["budget"]
+    if max_tasks <= budget["max_agent_tasks"] and critics <= budget["reserve_critic"]:
+        return
+    budget.setdefault("scaled_from", budget["max_agent_tasks"])
+    state["budget"] = _with_budget(state, max(max_tasks, budget["max_agent_tasks"]), critics)[
+        "budget"
+    ]
 
 
 def available(state: Mapping[str, Any], task_type: str) -> int:

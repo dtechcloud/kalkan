@@ -37,12 +37,14 @@ from kalkan.errors import KalkanError
 from kalkan.run import budget, ids, lock
 from kalkan.run.cleaning import clean_text, dedupe_key
 from kalkan.run.consolidate import create_consolidate_tasks
-from kalkan.run.plan import NON_CODE_CLASSES, plan_ledger, plan_tasks
+from kalkan.run.inputs import recon_input
+from kalkan.run.plan import NON_CODE_CLASSES, mark_incomplete, plan_ledger, plan_tasks
 from kalkan.run.polish import create_polish_tasks
 from kalkan.run.recon_merge import merge_recon
 from kalkan.run.review import create_review_tasks, rejected_verify_tasks
 from kalkan.run.runfiles import VULNS_NAME, load_vulns, read_task_json, tasks_of_type, write_json
 from kalkan.run.runfiles import verify_findings as _verify_findings
+from kalkan.run.segments import load_segments
 from kalkan.run.state import RunContext, transaction
 from kalkan.run.tasks import find_by_dedupe_key, new_task
 
@@ -205,12 +207,49 @@ def _recon_merge(ctx: RunContext, name: str, limits: StepLimits) -> StepOutcome:
     )
 
 
+def _recon_segments(ctx: RunContext, name: str, limits: StepLimits) -> StepOutcome:
+    """Create one scoped ``surfaces`` recon task per segment (kalkan.run.segments)."""
+    state = ctx.reload()
+    segments = load_segments(ctx.run_dir)
+    created = funded = 0
+    for index, segment in enumerate(segments, start=1):
+        key = f"recon:segment:{index}"
+        if find_by_dedupe_key(state, key) is None:
+            if budget.available(state, "recon") < 1:
+                continue
+            new_task(
+                ctx,
+                "recon",
+                "recon",
+                recon_input(ctx, "surfaces", segment),
+                priority=88,
+                dedupe_key=key,
+                meta={"kind": "surfaces", "segment": index},
+            )
+            created += 1
+            state = ctx.reload()
+        funded += 1
+    missing = len(segments) - funded
+    if missing:
+        mark_incomplete(ctx, "budget_cannot_fund_segment_reconnaissance")
+    return StepOutcome(
+        "done",
+        f"{created} segment recon tasks for {len(segments)} segments"
+        + (f" ({missing} without budget)" if missing else ""),
+    )
+
+
 def _plan_ledger(ctx: RunContext, name: str, limits: StepLimits) -> StepOutcome:
     summary = plan_ledger(ctx)
+    scaled = (
+        f"; budget {summary['max_agent_tasks']} tasks, {summary['segments']} segments"
+        if summary.get("segments")
+        else ""
+    )
     return StepOutcome(
         "done",
         f"{summary['units']} units ({summary['level']} level): {summary['planned']} planned, "
-        f"{summary['deferred']} deferred (hunt budget {summary['hunt_budget']})",
+        f"{summary['deferred']} deferred (hunt budget {summary['hunt_budget']}{scaled})",
     )
 
 
@@ -414,6 +453,8 @@ _STEPS: Final[dict[str, StepFunction]] = {
     "sca:govulncheck": _sca_govulncheck,
     "sca:reach_tasks": _sca_reach_tasks,
     "recon:merge": _recon_merge,
+    "recon:segments": _recon_segments,
+    "recon:final": _recon_merge,
     "plan:ledger": _plan_ledger,
     "plan:tasks": _plan_tasks,
     budget.REVIEW_STEP: _review_tasks,
