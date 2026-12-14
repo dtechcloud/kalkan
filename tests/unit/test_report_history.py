@@ -79,3 +79,34 @@ def test_dashboard_escapes_report_data_and_uses_no_remote_assets(tmp_path, monke
     assert "Denetim geçmişi" in html and "&lt;script&gt;" in html
     assert html.count("<script>") == 1 and "hidden-target" not in html
     assert "https://" not in html and "src=" not in html
+
+
+def test_coverage_follow_up_counts_gaps_and_preserves_old_summaries(tmp_path):
+    report(tmp_path, partial_reasons=[{"code": "ledger_open", "n": 5}] * 2)
+    report(tmp_path, 2, complete=False, partial_reasons=[{"code": "ledger_open"}])
+    report(tmp_path, 3, partial=False)
+    report(tmp_path, 4)
+    data = history(tmp_path)
+    assert data["completed_partial"] == 2
+    assert data["coverage_follow_up"] == [
+        {"code": "ledger_open", "reports": 2, "items": None},
+        {"code": "unknown", "reports": 1, "items": None},
+    ]
+    assert data["runs"][-1]["coverage"]["reason_counts"] == {"ledger_open": 5}
+    assert history(tmp_path, limit=1)["completed_partial"] == 1
+
+
+def test_dashboard_filter_uses_opaque_keys_and_escapes_labels(tmp_path):
+    from kalkan.report.dashboard import render_dashboard
+
+    report(tmp_path, partial_reasons=[{"code": '"><script>bad()</script>', "n": 2}])
+    report(tmp_path, 2, partial_reasons=[{"code": "unchecked_manifests", "n": 3}])
+    data = history(tmp_path)
+    for lang, title in (("en", "Coverage follow-up"), ("tr", "Kapsam takibi")):
+        html = render_dashboard(data, lang)
+        assert title in html
+        assert 'data-show="0"' in html and 'data-gaps="0 partial"' in html
+        assert "&lt;script&gt;" in html and html.count("<script>") == 1
+        assert 'value="partial"' in html
+    assert "3 kayıt" in html
+    assert "Kilit dosyalarını" in html

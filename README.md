@@ -173,6 +173,8 @@ kalkan run compare OLD_RUN_ID NEW_RUN_ID --json
 kalkan sca nuget-assets obj/project.assets.json --cyclonedx > inventory.cdx.json
 ```
 
+The HTML coverage panel groups gaps by reason. Select **Show runs** to filter the table. A finished run may still have partial coverage.
+
 History shows completion separately from coverage. Compare runs of the same scope in time
 order. An absent finding needs follow-up before marking it fixed. The NuGet inventory reads
 an existing restore output and does not change the audit or its coverage.

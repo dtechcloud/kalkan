@@ -999,3 +999,11 @@ The one-line form: `curl -fsSL https://raw.githubusercontent.com/dtechcloud/kalk
 `installed_wheel_sha256` is the plugin install receipt. Unknown values are null.
 A digest identifies content but does not verify its publisher. Use the [CLI index](CLI.md)
 for this checkout's options. The default installer follows `stable`.
+
+### Saved coverage
+
+`run history --json` adds `completed_partial` and `coverage_follow_up`. A reason counts
+once per run. Its item total is null if any affected report lacks a count. The original
+`partial_reasons` keeps the recorded codes. A partial summary without reason codes appears
+as `unknown` in follow-up. The HTML selector and text filter apply to the table only.
+History reads saved summaries and does not open target copies, source files or task outputs.

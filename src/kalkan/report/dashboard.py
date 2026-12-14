@@ -22,8 +22,15 @@ strong{display:block;font-size:31px;font-weight:600;font-variant-numeric:tabular
 i{height:6px;width:36%;background:#343b45;border-radius:6px;overflow:hidden}
 i b{display:block;background:#ff883c;height:100%}article+article i b{background:#61d4ba}
 .box{margin-top:22px}.head{flex-wrap:wrap}.head h2{margin:0}
-input{max-width:100%;font:inherit;background:#131519;color:inherit;padding:8px 12px;
+input,select{max-width:100%;font:inherit;background:#131519;color:inherit;padding:8px 12px;
 border:1px solid #474e58;border-radius:8px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+.follow{display:grid;align-items:center;grid-template-columns:1fr 1.6fr auto;
+gap:12px;padding:14px 0;border-top:1px solid #34363a}
+.follow small{display:block;margin-top:4px}.follow span{font-size:14px}
+button{font:inherit;color:#ffc39c;padding:6px 12px;border:1px solid #735039;
+background:#35271f;border-radius:8px;cursor:pointer}
+button:hover,button:focus-visible{background:#523524}
 .scroll{overflow:auto}table{width:100%;border-collapse:collapse;margin-top:14px;
 font-variant-numeric:tabular-nums;white-space:nowrap}
 td,th{text-align:right;padding:14px 9px;border-top:1px solid #31363d}
@@ -32,17 +39,34 @@ th{font-size:13px;font-weight:500}td small{display:block;margin-top:3px;font-siz
 summary{cursor:pointer}em{font-style:normal}.ok{color:#70d7bb}
 details p{font-size:13px;white-space:normal;max-width:320px}
 p{font-size:14px;margin:12px 0 0}footer{margin-top:18px}
-@media(max-width:760px){section{flex-wrap:wrap}article{flex:1 1 42%;padding:14px}
+@media(max-width:760px){.follow{display:block}.follow span{display:block;margin:8px 0}
+.filters>*{width:100%}section{flex-wrap:wrap}article{flex:1 1 42%;padding:14px}
 section.charts article{flex:1 1 100%}.box{padding:14px}main{padding:18px 4%}strong{font-size:24px}}
 """
 _FILTER = """
 const q = document.querySelector("input");
 const rows = Array.from(document.querySelectorAll("tbody tr"));
-q.addEventListener("input", () => {
+const gap = document.querySelector("select");
+function filter() {
   const term = q.value.trim().toLowerCase();
-  for (const row of rows) row.hidden = !row.textContent.toLowerCase().includes(term);
+  for (const row of rows) {
+    const match = !gap.value || row.dataset.gaps.split(" ").includes(gap.value);
+    row.hidden = !match || !row.textContent.toLowerCase().includes(term);
+  }
   document.querySelector("output").textContent = rows.filter(r => !r.hidden).length;
-});
+}
+q.addEventListener("input", filter);
+gap.addEventListener("change", filter);
+for (const button of document.querySelectorAll("button[data-show]")) {
+  button.addEventListener("click", () => {
+    q.value = "";
+    gap.value = button.dataset.show;
+    filter();
+    gap.focus();
+    gap.scrollIntoView({block:"center"});
+  });
+}
+filter();
 """
 
 
@@ -92,10 +116,78 @@ def render_dashboard(data: dict[str, Any], lang: str = "en") -> str:
         "tools_only": t("Tools only", "Yalnızca araçlar"),
         "unvalidated": t("Unverified candidates", "Doğrulanmamış adaylar"),
         "reason": t("Other", "Diğer"),
+        "unknown": t("Unspecified gap", "Nedeni belirtilmemiş"),
+        "database_gaps": t("Missing databases", "Eksik veritabanları"),
+        "no_state": t("Missing run state", "Denetim durumu eksik"),
+        "fast": t("Fast profile", "Hızlı profil"),
+        "budget": t("Budget reached", "Bütçe doldu"),
+        "not_done": t("Unfinished run", "Yarım kalan denetim"),
+        "coarse_plan": t("Grouped scope", "Gruplanmış kapsam"),
     }
+    advice = {
+        "ledger_open": t(
+            "Review blocked and deferred units.", "Engellenen ve ertelenen birimleri incele."
+        ),
+        "unchecked_manifests": t(
+            "Check lockfiles and unresolved dependencies.",
+            "Kilit dosyalarını ve çözümlenmemiş bağımlılıkları kontrol et.",
+        ),
+        "history": t(
+            "Check whether the source includes Git history.",
+            "Kaynakta Git geçmişinin bulunup bulunmadığını kontrol et.",
+        ),
+        "dead_tasks": t(
+            "Review failed tasks in the run log.", "Günlükte başarısız görevleri incele."
+        ),
+        "tools_only": t(
+            "Record that agent review was omitted.", "Ajan incelemesinin yapılmadığını kayda geçir."
+        ),
+        "unvalidated": t("Check candidates awaiting review.", "İnceleme bekleyen adaylara bak."),
+        "database_gaps": t(
+            "Check database availability and dates.",
+            "Veritabanlarını ve güncelliklerini kontrol et.",
+        ),
+        "no_state": t(
+            "Check whether run metadata was archived.", "Denetim bilgilerinin arşivini kontrol et."
+        ),
+        "fast": t(
+            "Check whether the limited review meets your needs.",
+            "Sınırlı incelemenin yeterli olup olmadığını değerlendir.",
+        ),
+        "budget": t("Review recorded usage and limits.", "Kayıtlı kullanımı ve limitleri incele."),
+        "not_done": t("Check the last recorded phase.", "Son kaydedilen aşamayı incele."),
+        "coarse_plan": t(
+            "Check the scope grouping in the report.", "Rapordaki kapsam gruplarını incele."
+        ),
+    }
+    options = [f'<option value="">{t("All reports", "Tüm raporlar")}</option>']
+    completed = t("Completed with gaps", "Eksik kapsamla biten")
+    options.append(f'<option value="partial">{completed} ({data["completed_partial"]})</option>')
+    follow = []
+    keys = {}
+    for index, entry in enumerate(data["coverage_follow_up"]):
+        code = entry["code"]
+        key = keys[code] = str(index)
+        label = escape(labels.get(code, code))
+        count_text = f"{num(entry['reports'])} {t('reports', 'rapor')}"
+        if entry["items"] is not None:
+            count_text += f" · {num(entry['items'])} {t('items', 'kayıt')}"
+        options.append(f'<option value="{key}">{label} ({entry["reports"]})</option>')
+        action = advice.get(code, t("Read the coverage notes.", "Kapsam notlarını oku."))
+        follow.append(
+            f'<div class="follow"><div>{label}<small>{count_text}</small></div>'
+            f'<span>{action}</span><button data-show="{key}" aria-label="{label}">'
+            f"{t('Show runs', 'Denetimleri göster')} ↓</button></div>"
+        )
+    panel = ""
+    if follow:
+        panel = f"""<div class="box"><h2>{t("Coverage follow-up", "Kapsam takibi")}</h2>
+<p>{completed} · {num(data["completed_partial"])} / {num(count)}</p>
+{"".join(follow)}</div>"""
     gaps = "".join(
         bar(labels.get(code, code), 100 * n / max(1, count), str(n))
-        for code, n in data["partial_reasons"].items()
+        for entry in data["coverage_follow_up"]
+        for code, n in [(entry["code"], entry["reports"])]
     )
     timings = [r for r in data["engine_times"] if r["group"] == "scans" and r["share_percent"]]
     bars = "".join(
@@ -116,14 +208,26 @@ def render_dashboard(data: dict[str, Any], lang: str = "en") -> str:
         rid = row["run_id"]
         coverage = row["coverage"]
         state = t("Done", "Bitti") if row["complete"] else t("Incomplete", "Yarım")
-        scope = t("Partial", "Kısmi") if row["partial"] else t("Full", "Tam")
+        scope = (
+            t("Partial", "Kısmi") if row["partial"] else t("No gaps reported", "Eksik bildirilmedi")
+        )
         color = "" if row["partial"] else "ok"
-        reasons = [labels.get(code, code) for code in coverage["reasons"]]
+        filters = [keys[code] for code in coverage["reasons"]]
+        if row["partial"] and not filters:
+            filters.append(keys["unknown"])
+        if row["complete"] and row["partial"]:
+            filters.append("partial")
+        reasons = []
+        for code in coverage["reasons"]:
+            quantity = coverage["reason_counts"][code]
+            suffix = f" ({num(quantity)})" if quantity is not None else ""
+            reasons.append(labels.get(code, code) + suffix)
         reasons += [f"{k} ({n})" for k, n in coverage["unchecked_manifests"].items()]
         reasons.append(f"{row['profile']} · v{row['version']} · {rid}")
         details = escape(" · ".join(reasons))
         stamp = f"{rid[:4]}-{rid[4:6]}-{rid[6:8]} {rid[9:11]}:{rid[11:13]}"
-        body.append(f"""<tr><td><details><summary>{escape(rid[17:-5])}
+        body.append(f"""<tr data-gaps="{" ".join(filters)}"><td><details>
+<summary>{escape(rid[17:-5])}
 <small>{stamp} · {escape(row["profile"])}</small></summary><p>{details}</p></details></td>
 <td>{state}<br><em class="{color}">{scope}</em></td>
 <td>{num(coverage["open"])} / {num(coverage["units"])}</td>
@@ -151,8 +255,11 @@ def render_dashboard(data: dict[str, Any], lang: str = "en") -> str:
 {gaps or "—"}</article><article>
 <h2>{t("Share of scanner time", "Tarayıcı sürelerinin dağılımı")}</h2>
 {bars or "—"}</article></section>
+{panel}
 <div class="box"><div class="head"><h2>{t("Runs", "Denetimler")} · <output>{count}</output></h2>
-<input type="search" aria-label="{search}" placeholder="{search}"></div>
+<div class="filters"><select aria-label="{t("Coverage gap", "Kapsam eksiği")}">
+{"".join(options)}</select>
+<input type="search" aria-label="{search}" placeholder="{search}"></div></div>
 <div class="scroll"><table><thead><tr>{cols}</tr></thead>
 <tbody>{"".join(body)}</tbody></table></div>
 <p>{note}</p></div>

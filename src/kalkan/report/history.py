@@ -30,14 +30,26 @@ def _coverage(doc: dict[str, Any]) -> dict[str, Any]:
     by_status = _map(ledger.get("by_status"))
     reasons = doc.get("partial_reasons")
     gaps = _map(doc.get("coverage_gaps")).get("unchecked_manifests")
+    counts = {}
+    if isinstance(reasons, list):
+        for reason in reasons:
+            code = _label(_map(reason).get("code")) or "unknown"
+            n = _count(_map(reason).get("n"))
+            if code in counts and counts[code] != n:
+                n = None
+            counts[code] = n
+    if "ledger_open" in counts and counts["ledger_open"] is None:
+        counts["ledger_open"] = _count(ledger.get("open"))
+    if "unchecked_manifests" in counts and counts["unchecked_manifests"] is None and gaps:
+        if isinstance(gaps, list):
+            counts["unchecked_manifests"] = len(gaps)
     return {
         "units": _count(ledger.get("units")),
         "open": _count(ledger.get("open")),
         "blocked": _count(by_status.get("blocked")) if ledger else None,
         "deferred": _count(by_status.get("deferred")) if ledger else None,
-        "reasons": sorted({_label(_map(reason).get("code")) or "unknown" for reason in reasons})
-        if isinstance(reasons, list)
-        else [],
+        "reasons": sorted(counts),
+        "reason_counts": counts,
         "unchecked_manifests": dict(
             Counter(_label(_map(gap).get("ecosystem")) or "unknown" for gap in gaps)
         )
@@ -154,6 +166,18 @@ def history(root: Path, *, query: str = "", limit: int | None = None) -> dict[st
         if limit and len(rows) >= limit:
             break
     reasons = Counter(code for row in rows for code in row["coverage"]["reasons"])
+    follow_up = Counter()
+    totals = Counter()
+    measured = Counter()
+    for row in rows:
+        counts = row["coverage"]["reason_counts"]
+        if row["partial"] and not counts:
+            follow_up["unknown"] += 1
+        for code, n in counts.items():
+            follow_up[code] += 1
+            if n is not None:
+                totals[code] += n
+                measured[code] += 1
     gaps = Counter()
     for row in rows:
         gaps.update(row["coverage"]["unchecked_manifests"])
@@ -163,6 +187,15 @@ def history(root: Path, *, query: str = "", limit: int | None = None) -> dict[st
         "missing": missing,
         "invalid": invalid,
         "partial_reasons": dict(reasons.most_common()),
+        "completed_partial": sum(row["complete"] and row["partial"] for row in rows),
+        "coverage_follow_up": [
+            {
+                "code": code,
+                "reports": count,
+                "items": totals[code] if measured[code] == count else None,
+            }
+            for code, count in follow_up.most_common()
+        ],
         "unchecked_manifests": dict(gaps.most_common()),
     }
 
@@ -186,6 +219,7 @@ def format_history(data: dict[str, Any]) -> str:
                 )
             )
         )
+    lines.append(f"Completed with partial coverage  {data['completed_partial']}")
     for key, label in (
         ("partial_reasons", "Reports by gap"),
         ("unchecked_manifests", "Manifests by ecosystem"),

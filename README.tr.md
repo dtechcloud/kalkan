@@ -173,6 +173,8 @@ kalkan run compare ESKI_RUN_ID YENI_RUN_ID --json
 kalkan sca nuget-assets obj/project.assets.json --cyclonedx > envanter.cdx.json
 ```
 
+HTML raporundaki kapsam takibi bölümü eksikleri nedenine göre gruplar. Tabloyu süzmek için **Denetimleri göster** düğmesini kullan. Biten bir denetimin kapsamı kısmi olabilir.
+
 Denetimin bitmesi ve kapsamın tamamlanması ayrı gösterilir. Aynı kapsamdaki denetimleri
 eskiden yeniye sırala. Son raporda görünmeyen bulguları kapatmadan önce doğrula. NuGet
 envanteri mevcut derleme çıktısını okur. Denetim sonuçlarını veya kapsamını değiştirmez.
