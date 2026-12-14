@@ -685,6 +685,16 @@ def load_candidates(run_dir: Path) -> dict                                      
 - **Run type, time and cost (`kalkan.run.usage`):** every `kalkan-audit` / `kalkan unattended` round appends one line to `usage.jsonl` in the run folder (`kalkan.util.safe_io.append_text_line`: a regular file only, never a link, because the loop runs outside the host sandbox and the run folder can be in the Codex workspace; `load` reads it with `read_text_bounded`, at most 32 MB): `round`, `host`, `started_at`, `finished_at`, `wall_seconds`, `timed_out` and the numbers of the round's stream-json `result` event (`total_cost_usd` with subagents, `duration_ms`, `duration_api_ms`, `num_turns`, `tokens`, per-model `models`), or `result_event: false`. The final message of the event can quote the target and is never stored. The model sums the rounds (`usage`), names the run type (`standard · docker auto · live deploy/helm`) and the calendar time (`created_at` to `updated_at`). `summary.json` has `run: {type, elapsed_seconds, usage, usage_source}`, the executive page a run row (type, calendar time, active time, rounds, USD API-equivalent) and the `kalkan-audit` end summary a `Run type:` line. An interactive `/kalkan` session records no cost; the report says so. `round` counts the rounds of the run over every `devam` session; `session_round` is the round of that session, as in the log. `kalkan audit` writes the report again after the last round (`kalkan.report.commands.refresh_report`, every format of the run language except the SBOMs, and the English pages when they exist): the report step runs inside the last round, so the cost of that round reaches `usage.jsonl` only after the first report.
 - **Comparison (`kalkan.report.compare`, `kalkan run compare A B [C ...] [--json]`):** the listed findings of each run (folded duplicates left out) form issues: two findings of different runs are one issue when the fingerprint is equal, else the class and the location file are equal and the lines are at most 10 apart (greedy, in run order). The result lists per issue the verdict and severity in each run, and in total the open issues, the open issues in every run, the stability (their ratio), the verdict and severity changes, and per run its type, time, cost and verdict counts.
 
+- `summary.json.renderer_sha256` identifies the Python sources of the renderer, including
+  their relative paths, with LF normalization. It is separate from the distribution checksum.
+- `run history [--filter TEXT] [--limit N] [--json | --html] [--lang en|tr]` reads existing
+  summaries under the runs root. Missing and invalid summaries are counted separately.
+  Gap counts are per report, unchecked manifests per occurrence, timings per engine group.
+  The limit stops enumeration after N readable reports. The HTML is self-contained.
+- `run compare` uses distinct IDs in argument order. Exact fingerprints take precedence over
+  nearby locations. The last transition is new, continuing, reappeared, rejected, not_observed
+  or historical. Only confirmed and pending verdicts count as open in every run.
+
 ## 17. SCA (`kalkan.sca`)
 
 - `sca sbom`: Syft `syft scan dir:<target> -o cyclonedx-json=<run>/sca/sbom.cdx.json`; fallback Trivy `trivy fs --format cyclonedx`.
@@ -714,6 +724,10 @@ def load_candidates(run_dir: Path) -> dict                                      
     - Checked on 2026-10-25 with the real repository and the local OSV npm database on the vulnapp fixture: `csharp/wwwroot/lib/bootstrap/js/bootstrap.min.js` (Bootstrap 3.3.7 banner) gave 8 records (7 advisories that OSV-Scanner and RetireJS both report, joined by GHSA ID, and the RetireJS end-of-life entry), the twin with Bootstrap 5.3.8 none.
   - Records may carry, beyond the fields above, the optional `vendored` and `references` fields; `engines` may name `retirejs` (`kalkan/schemas/vulns.schema.json`, and the candidate schema accepts the engine `retirejs`).
   - API: `kalkan.sca.commands.run_sbom`, `run_match`, `run_reach` (they take the run lock themselves); `kalkan.sca.reach.select_for_agents`, `build_reach_input`, `apply_reach_result`, `mark_reach_tasks`; `kalkan.sca.vendored.scan`, `retire_records`; `kalkan.sca.retirejs.load_repository`, `detect_name`, `detect_content`; `kalkan.sca.retiredb.update`.
+
+- `sca nuget-assets PATH [--json | --cyclonedx]` reads a local v3 assets file without restore.
+  Packages use case-insensitive IDs and resolved versions. A direct reference in any framework
+  counts as direct. The standalone inventory never changes run state or closes coverage gaps.
 
 ## 18. Agent tasks: inputs and results
 
@@ -826,6 +840,11 @@ Result shapes (all objects also carry `task_id`):
   - Only `--host claude`: `--host codex` stops with exit code 1 before the host is created. The stop messages name `kalkan-unattended` (`UnattendedOptions.command`) in place of `kalkan unattended`.
   - `--dry-run --json` reports `install` (`plugin` or `checkout`) and `cwd`.
   - The launcher `plugins/kalkan/bin/kalkan-unattended` (sh) and `kalkan-unattended.cmd` (PowerShell, cmd) run `<data>/venv/.../kalkan unattended` with all arguments and pass the exit code through. They find the data folder in the parent of their own folder when it holds `venv/` (the copies that `kalkan-setup` puts in `<data>/bin`), else in `CLAUDE_PLUGIN_DATA`. A missing data folder or engine gives exit code 1 and the hint `/kalkan unattended`.
+
+- The runner records Codex completed turns as fresh input, cached input and output. Reasoning
+  is part of output. No dollar amount is inferred. Both entry points accept `--max-tokens N`,
+  a per-invocation threshold over recorded rounds, checked between host invocations.
+  Unknown counts stop a thresholded run. See [Codex accounting](CODEX.md#token-accounting).
 
 ## 23. Sandbox (`kalkan.sandbox`)
 

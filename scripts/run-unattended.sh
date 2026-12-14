@@ -28,6 +28,7 @@ Run or resume a kalkan audit headless. The script waits through usage-limit rese
   --profile NAME         fast, standard (default) or deep
   --no-latest            new run only: keep runs/LATEST unchanged
   --max-hours N          stop after N hours in total (default: 24)
+  --max-tokens N         stop between rounds at N recorded tokens (repeat on resume)
   --round-hours N        stop one host round after N hours (default: 6)
   --host NAME            claude (default) or codex
   --log-dir DIR          folder of the log file (default: runs)
