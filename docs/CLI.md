@@ -17,7 +17,7 @@ For host restrictions and consent see [Codex](CODEX.md) and [the plugin](PLUGIN.
 | `kalkan run answer` | `--json` `--run` |
 | `kalkan run clean` | `--dry-run` `--force` `--json` |
 | `kalkan run compare` | `--json` |
-| `kalkan run history` | `--filter` `--html` `--json` `--lang` `--limit` |
+| `kalkan run history` | `--estimate` `--filter` `--html` `--json` `--lang` `--limit` |
 | `kalkan run init` | `--allow-build-network` `--allow-coarse` `--docker` `--json` `--lang` `--live` `--max-agent-tasks` `--max-parallel` `--no-latest` `--not-live` `--profile` `--ref` `--tools-only` |
 | `kalkan run next` | `--json` `--limit` `--owner` `--run` |
 | `kalkan run portfolio` | `--ci` `--html` `--json` `--lang` `--review` `--template` |

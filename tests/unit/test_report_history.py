@@ -130,3 +130,33 @@ def test_nuget_details_preserve_unknowns_and_omit_paths(tmp_path):
     html = render_dashboard(data, "tr")
     assert "7 sabit sürüm" in html and "— sürüm aralığı" in html
     assert "private.csproj" not in html and "private.csproj" not in json.dumps(data)
+
+
+def test_history_estimates_keep_samples_separate_and_hold_out_latest(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("KALKAN_RUNS_DIR", str(tmp_path))
+    for n in (1, 2, 3, 4):
+        report(
+            tmp_path,
+            n,
+            complete=n != 4,
+            run={
+                "usage": {
+                    "rounds": 2,
+                    "rounds_with_cost": 2 if n != 2 else 1,
+                    "cost_usd": n,
+                    "active_seconds": 10 * n,
+                    "tokens": {"input_tokens": n, "output_tokens": 2},
+                    "rounds_with_tokens": 2 if n == 2 else 1,
+                }
+            },
+        )
+    args = ["run", "history", "--estimate", "deep", "--json"]
+    assert main(args) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["completed"] == data["partial"] == 3
+    metrics = data["metrics"]
+    assert metrics["active_seconds"]["last_minus_prior_median"] == 15
+    assert metrics["estimated_cost_usd"]["range"] == [1, 3]
+    assert metrics["complete_tokens"]["median"] is None
+    assert main([*args, "--filter", "never"]) == 0
+    assert json.loads(capsys.readouterr().out)["completed"] == 0

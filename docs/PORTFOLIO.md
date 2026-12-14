@@ -56,3 +56,14 @@ IDs, changes and review flags. It returns 1 when either of the two reports has g
 review is due, an observation is new or reappears, or an earlier record disappears without
 verification. A missing observation under incomplete coverage is `unassessed`. A reviewed
 fix needs a complete latest run. A rejected record retains its separate status.
+
+## Estimate resource use before a run
+
+`kalkan run history --filter shop --estimate deep --json` reports observed minimum,
+median and maximum by metric across matching completed runs of that profile. Select a
+comparable project and scope with the filter. Partial runs are counted separately within
+the sample. An estimate needs at least two observations. Incomplete token or price
+accounting is excluded from its metric. Older summaries may lack round counts.
+`last_minus_prior_median` holds out the latest matching run and compares its usage
+with at least two earlier measurements. Positive values mean higher usage. These ranges
+are historical observations. They do not predict a guaranteed budget or invoice.

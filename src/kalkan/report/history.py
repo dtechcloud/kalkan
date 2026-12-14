@@ -6,6 +6,7 @@ from __future__ import annotations
 import stat
 from collections import Counter
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from kalkan.errors import KalkanError, ValidationError
@@ -117,6 +118,67 @@ def _breakdown(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _accounting(usage: dict[str, Any]) -> dict[str, Any]:
+    rounds = _count(usage.get("rounds"))
+    cost = usage.get("cost_usd")
+    tokens = _map(usage.get("tokens"))
+    full_cost = (
+        rounds
+        and _count(usage.get("rounds_with_cost")) == rounds
+        and type(cost) in (int, float)
+        and 0 <= cost < 2**63
+    )
+    full_tokens = (
+        rounds
+        and _count(usage.get("rounds_with_tokens")) == rounds
+        and {"input_tokens", "output_tokens"} <= tokens.keys()
+        and all(_count(value) is not None for value in tokens.values())
+    )
+    return {
+        "estimated_cost_usd": cost if full_cost else None,
+        "complete_tokens": sum(tokens.values()) if full_tokens else None,
+    }
+
+
+def estimates(rows: list[dict], profile: str) -> dict:
+    """Use only observed measurements. History rows arrive in descending run order."""
+    pool = [r for r in rows if r["complete"] and r["profile"] == profile]
+    metrics = {}
+    for key in ("active_seconds", "complete_tokens", "estimated_cost_usd"):
+        values = [r[key] for r in pool if r[key] is not None]
+        metrics[key] = {
+            "samples": len(values),
+            "range": [min(values), max(values)] if len(values) >= 2 else None,
+            "median": median(values) if len(values) >= 2 else None,
+            "last_minus_prior_median": (
+                round(values[0] - median(values[1:]), 4)
+                if len(values) >= 3 and pool[0][key] is not None
+                else None
+            ),
+        }
+    return {
+        "profile": profile,
+        "completed": len(pool),
+        "partial": sum(r["partial"] for r in pool),
+        "metrics": metrics,
+    }
+
+
+def format_estimates(data: dict) -> str:
+    lines = [
+        f"{data['profile']}: {data['completed']} completed, {data['partial']} partial",
+        "Observed ranges only. Select comparable runs. Costs are estimates.",
+    ]
+    for name, metric in data["metrics"].items():
+        text = f"{name} ({metric['samples']} samples): "
+        if metric["range"] is None:
+            lines.append(text + "insufficient data")
+        else:
+            low, high = metric["range"]
+            lines.append(text + f"{low} to {high}, median {metric['median']}")
+    return "\n".join(lines)
+
+
 def _row(folder: Path) -> dict[str, Any]:
     report = folder / "report"
     info = report.lstat()
@@ -145,6 +207,7 @@ def _row(folder: Path) -> dict[str, Any]:
         "confirmed": _count(counts.get("confirmed")),
         "pending": _count(counts.get("needs_validation")),
         "rejected": _count(counts.get("rejected")),
+        **_accounting(usage),
         "active_seconds": _count(usage.get("active_seconds")),
         "elapsed_seconds": _count(run.get("elapsed_seconds")),
         "tokens": sum(_count(value) or 0 for value in tokens.values())
