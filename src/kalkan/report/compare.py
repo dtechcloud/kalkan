@@ -58,19 +58,38 @@ def _findings(model: ReportModel) -> list[dict[str, Any]]:
     return [*model.confirmed, *model.needs_validation, *model.rejected]
 
 
+def _change(issue: Issue, last: int) -> str:
+    """Treat an absence as an observation, never as evidence of a fix."""
+    active = {i for i, item in issue.by_run.items() if item["verdict"] in _OPEN}
+    if last in active:
+        if last - 1 in active:
+            return "continuing"
+        return "reappeared" if len(active) > 1 else "new"
+    if last - 1 in active:
+        return "rejected" if last in issue.by_run else "not_observed"
+    return "historical"
+
+
 def compare_models(models: Sequence[ReportModel]) -> dict[str, Any]:
     """Return the comparison of ``models`` (two or more runs, module docstring)."""
     issues: list[Issue] = []
     for index, model in enumerate(models):
-        for finding in _findings(model):
+        # Reserve exact matches before a nearby line can take their place.
+        known = {issue.fingerprint for issue in issues if issue.fingerprint}
+        for finding in sorted(_findings(model), key=lambda f: f.get("fingerprint") not in known):
             file, line = finding_location(finding)
-            target = next(
-                (
-                    issue
-                    for issue in issues
-                    if index not in issue.by_run and issue.matches(finding, file, line)
+            candidates = [
+                issue
+                for issue in issues
+                if index not in issue.by_run and issue.matches(finding, file, line)
+            ]
+            target = min(
+                candidates,
+                key=lambda issue: (
+                    not issue.fingerprint or issue.fingerprint != finding.get("fingerprint"),
+                    abs((issue.line or 0) - (line or 0)),
                 ),
-                None,
+                default=None,
             )
             if target is None:
                 target = Issue(
@@ -97,6 +116,7 @@ def compare_models(models: Sequence[ReportModel]) -> dict[str, Any]:
         }
         rows.append(
             {
+                "change": _change(issue, count - 1),
                 "class": issue.cls,
                 "location": f"{issue.file}:{issue.line}" if issue.line else issue.file,
                 "title": issue.title,
@@ -109,7 +129,12 @@ def compare_models(models: Sequence[ReportModel]) -> dict[str, Any]:
     open_rows = [
         row for row in rows if any(item["verdict"] in _OPEN for item in row["runs"].values())
     ]
-    in_all = [row for row in open_rows if row["in_runs"] == count]
+    in_all = [
+        row
+        for row in open_rows
+        if row["in_runs"] == count
+        and all(item["verdict"] in _OPEN for item in row["runs"].values())
+    ]
     return {
         "runs": [
             {
@@ -122,6 +147,22 @@ def compare_models(models: Sequence[ReportModel]) -> dict[str, Any]:
             for model in models
         ],
         "issues": rows,
+        "changes": {
+            name: sum(row["change"] == name for row in rows)
+            for name in (
+                "new",
+                "continuing",
+                "reappeared",
+                "not_observed",
+                "rejected",
+                "historical",
+            )
+        },
+        "partial_runs": [
+            m.run_id
+            for m in models
+            if m.partial_reasons or not m.findings_available or not m.complete
+        ],
         "open_issues": len(open_rows),
         "open_in_all_runs": len(in_all),
         "stability": round(len(in_all) / len(open_rows), 3) if open_rows else None,
@@ -155,6 +196,13 @@ def format_comparison(result: Mapping[str, Any]) -> str:
         + f"; verdict changes: {result['verdict_changes']}; severity changes: "
         f"{result['severity_changes']}"
     )
+    lines.append(
+        "Last two runs in argument order: "
+        + ", ".join(f"{name} {n}" for name, n in result["changes"].items() if name != "historical")
+    )
+    lines.append("Absence does not establish a fix. Compare runs of the same scope.")
+    if result["partial_runs"]:
+        lines.append("Partial or incomplete: " + ", ".join(result["partial_runs"]))
     ids = [run["run_id"] for run in result["runs"]]
     for row in sorted(result["issues"], key=lambda r: (-r["in_runs"], r["class"], r["location"])):
         marks = []
@@ -168,6 +216,8 @@ def format_comparison(result: Mapping[str, Any]) -> str:
                 )
                 marks.append(f"{verdict}:{item['severity'] or '-'}")
         flag = " *" if row["verdict_changed"] or row["severity_changed"] else ""
-        lines.append(f"  {' | '.join(marks)}  {row['class']}  {row['location']}{flag}")
+        lines.append(
+            f"  {' | '.join(marks)}  {row['class']}  {row['location']}{flag}  [{row['change']}]"
+        )
     lines.append("C confirmed, N need validation, R rejected, — not found; * a change between runs")
     return "\n".join(lines)

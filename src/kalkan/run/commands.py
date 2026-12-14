@@ -307,6 +307,12 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     _add_json_option(setter)
     setter.set_defaults(func=_cmd_run_set)
 
+    history = run_sub.add_parser("history", help="List saved report summaries, newest first.")
+    history.add_argument("--filter", default="", help="case-insensitive substring of the run ID")
+    history.add_argument("--limit", type=_positive_int, help="stop after N reports")
+    _add_json_option(history)
+    history.set_defaults(func=_cmd_run_history)
+
     compare = run_sub.add_parser(
         "compare",
         help="Compare the findings, time and cost of two or more runs.",
@@ -317,7 +323,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
             "repeated audits of the same commit (stability) or two profiles side by side."
         ),
     )
-    compare.add_argument("runs", nargs="+", metavar="RUN_ID", help="two or more run IDs")
+    compare.add_argument("runs", nargs="+", metavar="RUN_ID", help="distinct run IDs, oldest first")
     _add_json_option(compare)
     compare.set_defaults(func=_cmd_run_compare)
 
@@ -799,10 +805,22 @@ def _cmd_run_set(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_run_history(args: argparse.Namespace) -> int:
+    from kalkan.report.history import format_history, history  # noqa: PLC0415
+    from kalkan.run.ids import runs_root  # noqa: PLC0415
+
+    data = history(runs_root(), query=args.filter, limit=args.limit)
+    if args.json:
+        _print_json(data)
+    else:
+        print(format_history(data))
+    return EXIT_OK
+
+
 def _cmd_run_compare(args: argparse.Namespace) -> int:
     from kalkan.report.compare import compare_runs, format_comparison  # noqa: PLC0415
 
-    if len(set(args.runs)) < 2:
+    if len(set(args.runs)) < 2 or len(set(args.runs)) != len(args.runs):
         raise ValidationError("run compare needs two or more different run IDs")
     result = compare_runs([resolve_run(run_id) for run_id in args.runs])
     if args.json:
