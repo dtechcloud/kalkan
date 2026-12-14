@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import sys
 from collections.abc import Callable, Sequence
 
@@ -91,9 +92,10 @@ def _import_command_module(module_name: str):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kalkan",
-        description="Resumable, AI-assisted security audit toolkit driven by Claude Code.",
+        description="Resumable, AI-assisted security audit toolkit for Claude Code and Codex.",
     )
     parser.add_argument("--version", action="version", version=f"kalkan {__version__}")
+    parser.add_argument("--build-info", action="store_true", help="Print engine identity as JSON.")
     subparsers = parser.add_subparsers(dest="command", metavar="<command>")
 
     for module_name in dict.fromkeys(module for module, _, _ in COMMANDS.values()):
@@ -126,6 +128,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     _use_utf8_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.build_info:
+        if args.command is not None:
+            parser.error("--build-info takes no command")
+        from kalkan.report.build import build_info
+
+        try:
+            print(json.dumps(build_info(), sort_keys=True))
+        except OSError:
+            print("kalkan: cannot read engine sources", file=sys.stderr)
+            return EXIT_ERROR
+        return EXIT_OK
     if args.command is None:
         parser.print_help()
         return EXIT_USAGE

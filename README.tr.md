@@ -17,6 +17,8 @@ kalkan, Claude Code ve [Codex CLI](docs/CODEX.md) ile çalışan bir kaynak kod 
 
 > **Durum (sürüm 1.0.2):** Motor, sabit sürümlü bütün tarayıcılar (Go dahil), tamamen yerel SCA, taze göz son incelemeli ajan orkestrasyonu, gözetimsiz çalışma, Claude Code eklentisi ve Codex desteği çalışıyor. PoC doğrulama sandbox'ı (ADR-0006, ADR-0008), bir Docker motoru yanıt verdiğinde kontrollerini ağsız konteynerlerde çalıştırır. Docker yoksa bulgular, motorun doğruladığı statik kanıta ve son incelemeye dayanır. Güvenlik garantileri: [docs/SECURITY.md](docs/SECURITY.md).
 
+Varsayılan kurulum `stable` dalını izler. [CLI seçenekleri](docs/CLI.md) bu dala aittir. Motor sürümü ve kaynak özeti için `kalkan --build-info` kullan. Eski sürümlerde yalnız `kalkan --version` bulunabilir. Geçmiş komutunun kullanılabilirliğini `kalkan run --help` ile kontrol et.
+
 ## Hızlı başlangıç
 
 ### Kurulum (1 komut)

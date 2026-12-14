@@ -989,3 +989,13 @@ The deliverables (`summary.deliverables`) come in this order, when they exist: `
 Options: `--dry-run`/`-DryRun` (only the checks and the listings run, and every changing command is printed as `dry run: would run: ...`), `--source`/`-Source` (default `dtechcloud/kalkan#stable`: the tested releases) and `--skip-setup`/`-SkipSetup`. `install.sh` reads the JSON answers with Python (no `jq`), `install.ps1` with `ConvertFrom-Json`. Exit codes: 0 done, 1 a check or a step failed (the message names the fix), 2 usage (`install.sh`).
 
 The one-line form: `curl -fsSL https://raw.githubusercontent.com/dtechcloud/kalkan/stable/scripts/install.sh | sh`. In PowerShell: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/dtechcloud/kalkan/stable/scripts/install.ps1)))`. The script block sets `$LASTEXITCODE` and returns in place of `exit`, so the window stays open. `tests/unit/test_install_scripts.py` runs both installers against fake `claude`, `gh`, `git` and `sh` programs and never touches the real Claude Code installation.
+
+## Engine identity and option index
+
+`kalkan --build-info` prints JSON and exits without opening a run. `install` is `checkout`,
+`plugin` or `wheel`. `channel` identifies a local `main` or `stable` branch when known.
+`checkout_head` describes the base commit and can differ from the current working files.
+`engine_sha256` hashes Python sources using the report renderer's digest.
+`installed_wheel_sha256` is the plugin install receipt. Unknown values are null.
+A digest identifies content but does not verify its publisher. Use the [CLI index](CLI.md)
+for this checkout's options. The default installer follows `stable`.

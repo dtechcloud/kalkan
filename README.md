@@ -17,6 +17,8 @@ kalkan is a security audit toolkit for source code for Claude Code and [Codex CL
 
 > **Status (version 1.0.2):** the engine, all pinned scanners (Go toolchain included), local-only SCA, the agent orchestration with a fresh-eyes final review, unattended runs, the Claude Code plugin and Codex support work. The PoC verification sandbox (ADR-0006, ADR-0008) runs its checks in containers without network when a Docker engine answers. Without Docker, findings rest on engine-verified static evidence and the final review. Security guarantees: [docs/SECURITY.md](docs/SECURITY.md).
 
+The default installer follows `stable`. [CLI options](docs/CLI.md) follow this branch. Check `kalkan --build-info` for the engine version and source digest. Older builds may only support `kalkan --version`. Check `kalkan run --help` before using the history command.
+
 ## Quick start
 
 ### Install (1 command)
