@@ -227,6 +227,14 @@ def render(data: dict, lang: str) -> str:
         f"<article><span>{label}</span><strong>{n}</strong></article>" for label, n in cards
     )
     rows = []
+    sections = []
+    last_verdict = None
+    states = {
+        "open": t("Open", "Açık"),
+        "in_progress": t("In progress", "İşlemde"),
+        "accepted": t("Accepted risk", "Kabul edilen risk"),
+        "fixed": t("Marked fixed", "Düzeltildi olarak işaretlendi"),
+    }
     for row in data["groups"]:
         d = row["decision"]
         values = [d["owner"], d["reason"], d["review_on"], d["verified_run"]]
@@ -239,9 +247,15 @@ def render(data: dict, lang: str) -> str:
             "needs_validation": t("Pending", "Bekleyen"),
             "rejected": t("Rejected", "Reddedilmiş"),
         }[row["verdict"]]
+        if last_verdict != row["verdict"]:
+            last_verdict = row["verdict"]
+            sections.append(f'<a href="#{last_verdict}">{verdict}</a>')
+            rows.append(f'<h2 id="{last_verdict}">{verdict}</h2>')
         if row["mixed"]:
             verdict += t(" · mixed verdicts", " · farklı kararlar")
-        state = d["state"] if row["open_records"] or d["state"] != "open" else ""
+        state = states[d["state"]] if row["open_records"] or d["state"] != "open" else ""
+        status = " · ".join(v for v in (verdict, due or state) if v)
+        info_line = " · ".join(v for v in (escape(row["key"]), state, meta) if v)
         detail = "".join(
             f"<p><small>{escape(s['run_id'])} / {escape(s['id'])}</small><br>"
             f"{escape(s['title'])} · {escape(s['verdict'])} · {escape(s['severity'] or '—')}</p>"
@@ -249,8 +263,8 @@ def render(data: dict, lang: str) -> str:
         )
         rows.append(
             f'<details class="box"><summary>{escape(first["title"])} · '
-            f"{len(sources)} {t('records', 'kayıt')} · <em>{verdict} {due or state}</em>"
-            f"</summary><p>{escape(row['key'])} · {state} · {meta}</p>{detail}</details>"
+            f"{len(sources)} {t('records', 'kayıt')} · <em>{status}</em>"
+            f"</summary><p>{info_line}</p>{detail}</details>"
         )
     partial = sum(r["partial"] or not r["complete"] for r in data["runs"])
     note = t("Partial or unfinished reports", "Kısmi veya yarım rapor")
@@ -261,12 +275,15 @@ def render(data: dict, lang: str) -> str:
     return f"""<!doctype html><html lang="{lang}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>{title}</title><style>{_STYLE}details p{{max-width:none}}</style>
+<title>{title}</title><style>{_STYLE}details p{{max-width:none}}
+nav{{display:flex;gap:18px;margin-top:24px;flex-wrap:wrap}}a{{color:#ffb882}}
+h2{{margin:28px 0 0}}details.box{{margin-top:10px;padding:14px}}</style>
 <main><header><b>◆ kalkan</b></header><h1>{title}</h1><section>{stats}</section>
 <p>{t("Confirmed groups", "Doğrulanmış gruplar")} · {data["confirmed_groups"]}
  · {t("Pending groups", "Bekleyen gruplar")} · {data["pending_groups"]}
- · {t("Reviews due", "İnceleme gerekli")} · {data["review_due"]}</p>
-<p>{note} · {partial} / {len(data["runs"])} · {info}</p>{"".join(rows)}</main></html>"""
+ · {t("Decisions due for review", "Yeniden inceleme bekleyen karar")} · {data["review_due"]}</p>
+<p>{note} · {partial} / {len(data["runs"])} · {info}</p>
+<nav>{"".join(sections)}</nav>{"".join(rows)}</main></html>"""
 
 
 def transitions(data: dict) -> dict:
@@ -376,7 +393,7 @@ def share(data: dict, lang: str, today: date) -> str:
         ),
         (t("Groups with different verdicts", "Farklı kararlar içeren grup"), data["mixed_groups"]),
         (t("Rejected records", "Reddedilen kayıt"), data["rejected_records"]),
-        (t("Reviews due", "İnceleme gerekli"), data["review_due"]),
+        (t("Decisions due for review", "Yeniden inceleme bekleyen karar"), data["review_due"]),
     ]
     lines = "".join(
         f'<div class="bar"><span>{label}</span><b>{value}</b></div>' for label, value in metrics

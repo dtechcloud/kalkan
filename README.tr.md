@@ -17,7 +17,7 @@ kalkan, Claude Code ve [Codex CLI](docs/CODEX.md) ile çalışan bir kaynak kod 
 
 > **Durum (sürüm 1.0.2):** Motor, sabit sürümlü bütün tarayıcılar (Go dahil), tamamen yerel SCA, taze göz son incelemeli ajan orkestrasyonu, gözetimsiz çalışma, Claude Code eklentisi ve Codex desteği çalışıyor. PoC doğrulama sandbox'ı (ADR-0006, ADR-0008), bir Docker motoru yanıt verdiğinde kontrollerini ağsız konteynerlerde çalıştırır. Docker yoksa bulgular, motorun doğruladığı statik kanıta ve son incelemeye dayanır. Güvenlik garantileri: [docs/SECURITY.md](docs/SECURITY.md).
 
-Varsayılan kurulum `stable` dalını izler. [CLI seçenekleri](docs/CLI.md) bu dala aittir. Motor sürümü ve kaynak özeti için `kalkan --build-info` kullan. Eski sürümlerde yalnız `kalkan --version` bulunabilir. Geçmiş komutunun kullanılabilirliğini `kalkan run --help` ile kontrol et.
+Varsayılan kurulum `stable` dalını izler. [CLI seçenekleri](docs/CLI.md) okuduğun README ile aynı daldaki motoru anlatır. Motor sürümü ve kaynak özeti için `kalkan --build-info` kullan. Eski sürümlerde yalnız `kalkan --version` bulunabilir. Geçmiş komutunun kullanılabilirliğini `kalkan run --help` ile kontrol et.
 
 ## Hızlı başlangıç
 
@@ -174,7 +174,7 @@ kalkan sca nuget-assets obj/project.assets.json --cyclonedx > envanter.cdx.json
 kalkan sca nuget-assets obj/project.assets.json --run RUN_ID --manifest src/App.csproj --json
 ```
 
-Aynı projeye ait raporları `kalkan run portfolio ILK_RUN IKINCI_RUN --html --lang tr` ile birleştir. [Grupları ve inceleme kararlarını düzenleme](docs/PORTFOLIO.md).
+Aynı projeye ait raporları `kalkan run portfolio ILK_RUN IKINCI_RUN --html --lang tr` ile birleştir. [Grupları ve inceleme kararlarını düzenleme](docs/PORTFOLIO.tr.md).
 
 Kayıtlı özetteki göreli proje yolunu kullan. Karşılaştırma, kayıtlı paket adlarını ve sürümlerini verdiğin envanterde arar. Eşleşme, envanterin güncelliğini veya kapsamın tam olduğunu kanıtlamaz. Denetim kaydı değişmez.
 

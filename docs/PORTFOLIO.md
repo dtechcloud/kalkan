@@ -1,4 +1,5 @@
 # Review related audit reports
+[Türkçe](PORTFOLIO.tr.md)
 
 Choose runs from a single project. The IDs are positional and explicit. The command reads
 `report/summary.json` and `report/findings.json`, including archived reports after cleanup.

@@ -51,7 +51,11 @@ def test_portfolio_has_reversible_grouping(runs, capsys):
     assert portfolio(runs, edit, TODAY)["open_groups"] == 4
     assert portfolio(runs, {}, TODAY) == original
     assert main([*args, "--html", "--lang", "tr"]) == 0
-    assert "Birleşik denetim raporu" in capsys.readouterr().out
+    html = capsys.readouterr().out
+    assert "Birleşik denetim raporu" in html
+    for key in ("confirmed", "needs_validation", "rejected"):
+        assert f'href="#{key}"' in html and html.count(f'id="{key}"') == 1
+    assert "Yeniden inceleme bekleyen karar" in html
 
 
 def test_decisions_expire_without_changing_the_sources(runs):
