@@ -59,6 +59,8 @@ def outputs(tmp_path_factory) -> dict[str, str]:
         kalkan_version=VERSION,
         installed_tools=HERE / "installed.json",
     )
+    assert len(model.renderer_sha256) == 64
+    model.renderer_sha256 = "a" * 64
     write_report(run, model, lang="tr")
     texts = {name: (run / "report" / name).read_text(encoding="utf-8") for name in TR_FILES}
     texts["merged-findings.json"] = (run / "findings.json").read_text(encoding="utf-8")

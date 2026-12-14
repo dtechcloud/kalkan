@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: MIT
+"""Run history and dashboard tests."""
+
+import json
+
+from kalkan.cli import main
+from kalkan.report.history import history
+
+
+def report(root, day=1, **extra):
+    name = f"202612{day:02d}T120000Z-shop-a1b2"
+    folder = root / name / "report"
+    folder.mkdir(parents=True)
+    doc = {
+        "run_id": name,
+        "profile": "deep",
+        "complete": True,
+        "partial": True,
+        "counts": {"by_verdict": {"confirmed": 2, "needs_validation": 1}},
+        **extra,
+    }
+    path = folder / "summary.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def test_run_history_reads_only_summaries(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("KALKAN_RUNS_DIR", str(tmp_path))
+    report(tmp_path)
+    report(tmp_path, 2).write_text("broken", encoding="utf-8")
+    report(tmp_path, 3).unlink()
+    report(tmp_path, 4, run={"usage": {"tokens": {"input_tokens": 10, "output_tokens": 5}}})
+    assert main(["run", "history", "--json", "--filter", "SHOP"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert len(data["missing"]) == len(data["invalid"]) == 1
+    assert [row["tokens"] for row in data["runs"]] == [15, None]
+    assert history(tmp_path, limit=1)["runs"] == data["runs"][:1]
+    assert not history(tmp_path, query="never")["runs"]
+    assert main(["run", "history"]) == 0
+    assert "2 reports" in capsys.readouterr().out
+    assert not (tmp_path / "LATEST").exists()
+
+
+def test_coverage_counts_reports_and_manifest_occurrences_separately(tmp_path):
+    report(
+        tmp_path,
+        coverage={"units": 18, "open": 4, "by_status": {"blocked": 3, "deferred": 1}},
+        partial_reasons=[{"code": "ledger_open"}] * 2,
+        coverage_gaps={"unchecked_manifests": [{"ecosystem": "NuGet"}] * 3},
+    )
+    report(tmp_path, 2, coverage=None)
+    data = history(tmp_path)
+    assert data["partial_reasons"] == {"ledger_open": 1}
+    assert data["unchecked_manifests"] == {"NuGet": 3}
+    assert data["runs"][0]["coverage"]["open"] is None
+    assert data["runs"][1]["coverage"]["blocked"] == 3
+
+
+def test_engine_shares_use_only_measured_time_in_each_group(tmp_path):
+    report(
+        tmp_path,
+        engines=[
+            {"group": "scans", "engine": "one", "duration_seconds": 3},
+            {"group": "scans", "engine": "two", "duration_seconds": 1},
+            {"group": "scans", "engine": "skip", "status": "skipped", "duration_seconds": 4},
+            {"group": "scans", "engine": "bad", "duration_seconds": -1},
+            {"group": "sca", "engine": "three", "duration_seconds": 0},
+        ],
+    )
+    timings = history(tmp_path)["engine_times"]
+    assert [item["share_percent"] for item in timings] == [75, 25, None]
+
+
+def test_dashboard_escapes_report_data_and_uses_no_remote_assets(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("KALKAN_RUNS_DIR", str(tmp_path))
+    report(tmp_path, profile="<script>bad()</script>", target={"source": "hidden-target"})
+    assert main(["run", "history", "--html", "--lang", "tr"]) == 0
+    html = capsys.readouterr().out
+    assert "Denetim geçmişi" in html and "&lt;script&gt;" in html
+    assert html.count("<script>") == 1 and "hidden-target" not in html
+    assert "https://" not in html and "src=" not in html

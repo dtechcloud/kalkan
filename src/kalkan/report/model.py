@@ -68,6 +68,7 @@ from kalkan.findings.severity import from_label, rank
 from kalkan.findings.taxonomy import get_class
 from kalkan.findings.validate import validate_findings
 from kalkan.report import i18n
+from kalkan.report.build import engine_sha256
 from kalkan.resources import home
 from kalkan.run.budget import PROFILE_ALIASES
 from kalkan.run.state import PHASES, load_state, parse_task_id
@@ -401,6 +402,7 @@ class ReportModel:
     run_options: dict[str, Any] = field(default_factory=dict)
     #: Totals of ``usage.jsonl`` (:func:`kalkan.run.usage.summarize`), None when not recorded.
     usage: dict[str, Any] | None = None
+    renderer_sha256: str | None = None
 
     def run_type(self) -> str:
         """Return the run type: profile or tools-only, with the sandbox and the live paths."""
@@ -526,7 +528,11 @@ class ReportModel:
     @property
     def has_coverage_gaps(self) -> bool:
         return bool(
-            self.unchecked_manifests or self.database_gaps or self.scan_gaps or self.long_paths
+            self.unchecked_manifests
+            or self.database_gaps
+            or self.scan_gaps
+            or self.long_paths
+            or self.history_gap
         )
 
 
@@ -1197,6 +1203,8 @@ def _load_tool_versions(model: ReportModel, installed: object) -> None:
 
 def _partial_reasons(model: ReportModel) -> list[tuple[str, dict[str, Any]]]:
     reasons = _state_reasons(model)
+    if model.history_gap:
+        reasons.append(("partial_history", {}))
     if model.unchecked_manifests:
         reasons.append(("partial_unchecked_manifests", {"n": len(model.unchecked_manifests)}))
     if model.database_gaps:
@@ -1279,6 +1287,7 @@ def build_model(
     else:
         model.target_dir = directory / "target"
     _load_manifest(model, directory)
+    model.renderer_sha256 = engine_sha256()
     model.usage = usage_summary(load_usage(directory))
     _load_findings(model, directory)
     candidates = _load_candidates(model, directory)

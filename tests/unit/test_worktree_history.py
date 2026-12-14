@@ -11,7 +11,10 @@ from pathlib import Path
 import pytest
 
 from kalkan.report.model import build_model
-from kalkan.report.render_exec import _Exec, _gap_lines
+from kalkan.report.render_exec import render_executive
+from kalkan.report.render_html import render_html
+from kalkan.report.render_md import render_markdown
+from kalkan.report.summary import build_summary
 from kalkan.run import ids
 from kalkan.run import init as init_mod
 from kalkan.run.commands import history_notice
@@ -67,5 +70,24 @@ def test_a_worktree_target_records_why_its_history_is_not_scanned(tmp_path, monk
 
     model = build_model(ctx.run_dir)
     assert model.history_gap == WORKTREE_HISTORY
-    page = _Exec(model, "en")
-    assert any("git history was not scanned" in line for line in _gap_lines(page))
+    assert not (
+        model.long_paths or model.scan_gaps or model.database_gaps or model.unchecked_manifests
+    )
+    for lang, warning in (("en", "git history was not scanned"), ("tr", "Git geçmişi taranmadı")):
+        assert warning in render_markdown(model, lang)
+        assert warning in render_html(model, lang)
+        assert warning in render_executive(model, lang)
+    summary = build_summary(model, lang="en")
+    assert {"code": "history"} in summary["partial_reasons"]
+
+
+def test_plain_folder_does_not_trigger_failed_history_notice(tmp_path, monkeypatch):
+    monkeypatch.setattr(init_mod, "git_head", lambda directory: None)
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    (folder / "app.py").write_text("pass", encoding="utf-8")
+    ctx = init_run(str(folder), runs_dir=tmp_path / "runs")
+    model = build_model(ctx.run_dir)
+    assert not model.history_gap
+    assert not any(key == "partial_history" for key, _ in model.partial_reasons)
+    assert "git history was not scanned" not in render_html(model, "en")

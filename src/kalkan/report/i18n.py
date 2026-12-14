@@ -145,6 +145,7 @@ _TR: Final[dict[str, str]] = {
     "partial_dead_tasks": "{n} ajan görevi bütün denemelerde başarısız oldu.",
     "partial_unvalidated": "Bütçe bittiği için {n} hunter adayı doğrulanamadı. Liste 1. bölümde.",
     "partial_no_state": "`state.json` yok. Çalıştırmanın durumu bilinmiyor.",
+    "partial_history": "Git geçmişi kapsam dışında kaldı.",
     "partial_unchecked_manifests": "{n} bağımlılık manifest dosyasının lockfile dosyası yok. SCA "
     "bu dosyaların sürüm aralıklarını ve dolaylı bağımlılıklarını kontrol etmedi.",
     "partial_database_gaps": "{n} SCA eşleştirme boşluğu var: yerel güvenlik açığı veritabanı "
@@ -428,6 +429,7 @@ _TR: Final[dict[str, str]] = {
     "exec_partial_ledger_open": "{n} kapsam birimi açık",
     "exec_partial_dead_tasks": "{n} ajan görevi başarısız oldu",
     "exec_partial_no_state": "`state.json` yok",
+    "exec_partial_history": "Git geçmişi eksik",
     "exec_partial_unchecked_manifests": "{n} manifest dosyasında lockfile yok",
     "exec_partial_database_gaps": "{n} SCA veritabanı boşluğu",
     "exec_partial_tools_only": "yalnızca araç modu: ajan doğrulaması yok",
@@ -504,6 +506,8 @@ _TR: Final[dict[str, str]] = {
     "exec_run_cost_api": "{type}. Takvim süresi {elapsed}, aktif süre {active} ({rounds} tur). "
     "Maliyet: {cost} USD, API hesabından ödendi ({auth}). Tutar, Claude Code'un liste fiyatıyla "
     "yaptığı tahmin. Kesin tutar sağlayıcının faturasında.",
+    "exec_run_tokens": "{type}. Takvim süresi {elapsed}. {measured}/{rounds} turda kaydedilen "
+    "token sayısı {tokens}. Toplam maliyet bilinmiyor.",
     "exec_run_no_cost": "{type}. Takvim süresi {elapsed}. Maliyet kaydedilmedi: etkileşimli "
     "oturum veya yalnızca araç modu. Maliyet `kalkan-audit` ile kaydedilir.",
     "deploy_template_tag": "(yalnızca şablon)",
@@ -639,6 +643,7 @@ _EN: Final[dict[str, str]] = {
     "partial_unvalidated": "Hunter candidates without validation (budget exhausted): {n}. "
     "Section 1 lists them.",
     "partial_no_state": "`state.json` is missing. The run status is unknown.",
+    "partial_history": "Git history coverage is missing.",
     "partial_unchecked_manifests": "Dependency manifests without a lockfile: {n}. SCA did not "
     "check their version ranges or transitive dependencies.",
     "partial_database_gaps": "SCA matching gaps: {n}. A local vulnerability database was "
@@ -921,6 +926,7 @@ _EN: Final[dict[str, str]] = {
     "exec_partial_ledger_open": "open coverage units: {n}",
     "exec_partial_dead_tasks": "failed agent tasks: {n}",
     "exec_partial_no_state": "`state.json` is missing",
+    "exec_partial_history": "missing Git history",
     "exec_partial_unchecked_manifests": "manifests without a lockfile: {n}",
     "exec_partial_database_gaps": "SCA database gaps: {n}",
     "exec_partial_tools_only": "tools-only mode: no agent validation",
@@ -1001,6 +1007,8 @@ _EN: Final[dict[str, str]] = {
     "exec_run_cost_api": "{type}. Calendar time {elapsed}, active time {active} ({rounds} "
     "rounds). Cost: USD {cost}, billed to an API account ({auth}). The amount is the estimate of "
     "Claude Code at list prices; the bill of the provider is the authority.",
+    "exec_run_tokens": "{type}. Calendar time {elapsed}. Recorded {tokens} tokens across "
+    "{measured}/{rounds} rounds. Total cost unavailable.",
     "exec_run_no_cost": "{type}. Calendar time {elapsed}. Cost not recorded: an interactive "
     "session or a tools-only run. `kalkan-audit` records the cost.",
     "deploy_template_tag": "(template only)",

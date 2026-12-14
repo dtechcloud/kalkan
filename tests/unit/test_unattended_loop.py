@@ -1239,3 +1239,61 @@ def test_a_given_max_hours_is_recorded_for_devam(tmp_path):
         [Round(status=status_doc("done", 6))], latest=RUN, status=status_doc("hunt", 1)
     )
     assert run(tmp_path / "x", harness, target=None, max_hours_given=False).exit_code in (0, 1)
+
+
+def test_codex_tokens_are_normalized_and_never_inherit_claude_cost(tmp_path):
+    folder = tmp_path / "runs" / RUN
+    folder.mkdir(parents=True)
+    turn = json.dumps(
+        {
+            "type": "turn.completed",
+            "usage": {
+                "input_tokens": 100,
+                "cached_input_tokens": 80,
+                "output_tokens": 12,
+                "reasoning_output_tokens": 3,
+                "message": "never stored",
+            },
+        }
+    )
+    harness = Harness([Round(stdout=[turn, result_event(50), turn], status=status_doc("done", 6))])
+    assert run(tmp_path, harness, host=codex_host()).exit_code == 0
+    raw = (folder / "usage.jsonl").read_text(encoding="utf-8")
+    item = json.loads(raw)
+    assert "never stored" not in raw and "auth" not in item and "total_cost_usd" not in item
+    assert item["tokens"]["input_tokens"] == 40
+    assert sum(item["tokens"].values()) == 224 and item["num_turns"] == 2
+
+
+def test_token_threshold_counts_cache_and_prior_sessions(tmp_path):
+    folder = tmp_path / "runs" / RUN
+    folder.mkdir(parents=True)
+    (folder / "usage.jsonl").write_text(
+        '{"tokens":{"input_tokens":4,"output_tokens":1}}\n', encoding="utf-8"
+    )
+    turn = json.dumps(
+        {
+            "type": "turn.completed",
+            "usage": {"input_tokens": 90, "cached_input_tokens": 70, "output_tokens": 5},
+        }
+    )
+    harness = Harness([Round(stdout=[turn], status=status_doc("hunt", 1))])
+    outcome = run(tmp_path, harness, host=codex_host(), max_tokens=100)
+    assert outcome.reason == "max_tokens" and "recorded 100 tokens" in outcome.message
+    assert len(harness.calls) == 1
+    harness = Harness([], latest=RUN, status=status_doc("hunt", 1))
+    assert run(tmp_path, harness, target=None, max_tokens=100).reason == "max_tokens"
+    assert not harness.calls
+
+
+@pytest.mark.parametrize(
+    "line", ["{}", "invalid", '{"tokens":{"input_tokens":false,"output_tokens":5}}']
+)
+def test_token_threshold_stops_on_unknown_usage(tmp_path, line):
+    folder = tmp_path / "runs" / RUN
+    folder.mkdir(parents=True)
+    (folder / "usage.jsonl").write_text(line, encoding="utf-8")
+    harness = Harness([])
+    result = run(tmp_path, harness, max_tokens=200)
+    assert result.reason == "max_tokens" and "incomplete" in result.message
+    assert not harness.calls

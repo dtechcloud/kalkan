@@ -166,6 +166,13 @@ MAX_USD_HELP: Final = (
 )
 
 
+def tokens_arg(text: str) -> int:
+    """Validate the between-round token threshold."""
+    if not text.isascii() or not text.isdecimal() or len(text) > 18 or int(text) < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer up to 18 digits")
+    return int(text)
+
+
 def usd_arg(text: str) -> float:
     """Return a positive amount of US dollars for ``--max-usd``."""
     try:
@@ -970,6 +977,7 @@ class UnattendedOptions:
     run_id: str | None = None
     latest: bool = True
     max_usd: float | None = None
+    max_tokens: int | None = None
     lang: str = "en"
 
     def __post_init__(self) -> None:
@@ -983,6 +991,10 @@ class UnattendedOptions:
             value = getattr(self, name)
             if not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise KalkanError(f"{name} must be a positive number of hours")
+        if self.max_tokens is not None and (
+            type(self.max_tokens) is not int or self.max_tokens < 1
+        ):
+            raise KalkanError("max_tokens must be a positive integer")
         cap = self.max_usd
         if cap is not None and (
             isinstance(cap, bool)
@@ -1148,6 +1160,10 @@ class UnattendedLoop:
             remaining = (self._deadline - self._clock()).total_seconds()
             if remaining < MIN_ROUND_SECONDS:
                 return self._stop_max_hours(previous)
+            if options.max_tokens is not None:
+                stop = self._token_stop(run_id, previous)
+                if stop is not None:
+                    return stop
             budget_left: float | None = None
             if options.max_usd is not None:
                 spent, hit, unknown = self._spent_usd()
@@ -1200,6 +1216,10 @@ class UnattendedLoop:
                 continue
             if wake > self._deadline:
                 return self._stop_before_wait(wake, limit, previous)
+            if options.max_tokens is not None:
+                stop = self._token_stop(run_id, previous)
+                if stop is not None:
+                    return stop
             self._sleep_until(wake, why)
 
     # -- rounds ---------------------------------------------------------------------------
@@ -1306,10 +1326,14 @@ class UnattendedLoop:
                 else:
                     self._log.line(text)
                     if results is not None:
-                        parsed = usage_mod.parse_result(text)
+                        parsed = (
+                            usage_mod.parse_codex(text)
+                            if self._host.name == "codex"
+                            else usage_mod.parse_result(text)
+                        )
                         if parsed is not None:
                             results.append(parsed)
-                    if inits is not None and not inits:
+                    if self._host.name != "codex" and inits is not None and not inits:
                         init = usage_mod.parse_init(text)
                         if init is not None:
                             inits.append(init)
@@ -1359,11 +1383,13 @@ class UnattendedLoop:
             "finished_at": ids.format_ts(finished),
             "wall_seconds": round((finished - started).total_seconds()),
             "timed_out": timed_out,
-            "auth": self._auth.mode,
-            "auth_source": self._auth.source,
-            **(inits[0] if inits else {}),
-            **(results[-1] if results else {"result_event": False}),
         }
+        if self._host.name == "codex":
+            entry.update(usage_mod.codex_totals(results))
+        else:
+            entry.update(auth=self._auth.mode, auth_source=self._auth.source)
+            entry.update(inits[0] if inits else {})
+            entry.update(results[-1] if results else {"result_event": False})
         if budget_left is not None:
             entry["budget_usd"] = round(budget_left, 6)
         try:
@@ -1586,6 +1612,26 @@ class UnattendedLoop:
         )
         return self._finish(EXIT_ERROR, REASON_MAX_USD, message, status)
 
+    def _token_stop(self, run_id: str, status: RunStatus | None) -> UnattendedResult | None:
+        cap = self.options.max_tokens
+        assert cap is not None
+        try:
+            folder = ids.resolve_run(run_id, self._runs_dir)
+            spent = usage_mod.recorded_tokens(folder, minimum_rounds=self._started_processes)
+        except (KalkanError, OSError):
+            spent = None
+        if self._unrecorded_rounds or spent is None:
+            why = "token usage is incomplete or unreadable"
+        elif spent >= cap:
+            why = f"recorded {spent} tokens"
+        else:
+            return None
+        message = (
+            f"stopped before another round: --max-tokens {cap}, {why}. "
+            f"Check usage before resuming: {self._resume_hint()} --max-tokens <N>"
+        )
+        return self._finish(EXIT_ERROR, "max_tokens", message, status)
+
     def _stop_max_usd(self, spent: float, status: RunStatus | None) -> UnattendedResult:
         cap = self.options.max_usd or 0.0
         message = (
@@ -1667,7 +1713,12 @@ class UnattendedLoop:
         return (
             f"kalkan {__version__}, {what}, max {_hours_text(options.max_hours)} h, "
             f"{_hours_text(options.round_hours)} h per round, host {self._host.name}, "
-            f"login {self._auth.describe()}"
+            + (
+                "login via Codex CLI"
+                if self._host.name == "codex"
+                else f"login {self._auth.describe()}"
+            )
+            + (f", max {options.max_tokens} tokens between rounds" if options.max_tokens else "")
             + (f", max USD {options.max_usd:.2f}" if options.max_usd is not None else "")
             + f", cwd {self._cwd.as_posix()}, deadline {ids.format_ts(self._deadline)}"
         )

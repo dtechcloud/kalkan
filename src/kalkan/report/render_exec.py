@@ -1252,6 +1252,15 @@ def _run_fact(page: _Exec) -> str:
     usage = model.usage
     if not usage:
         return page.ui("exec_run_no_cost", type=model.run_type(), elapsed=elapsed)
+    if usage.get("cost_usd") is None or "codex" in usage.get("hosts", []):
+        return page.ui(
+            "exec_run_tokens",
+            type=model.run_type(),
+            elapsed=elapsed,
+            tokens=sum(usage.get("tokens", {}).values()),
+            rounds=usage["rounds"],
+            measured=usage.get("rounds_with_tokens", 0),
+        )
     cost = f"{usage.get('cost_usd', 0):.2f}"
     if page.lang == "tr":
         cost = cost.replace(".", ",")

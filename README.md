@@ -13,7 +13,7 @@
   <a href="README.tr.md">Türkçe</a>
 </p>
 
-kalkan is a security audit toolkit for source code that runs inside Claude Code. One request starts a long, multi-phase audit of a folder or a git repository. All audit state lives on disk, so an audit continues where it stopped after a usage-limit reset. The output is an English report in Markdown, HTML, JSON and SARIF 2.1.0. With `--lang tr` the report is Turkish, and an English version follows on request.
+kalkan is a security audit toolkit for source code for Claude Code and [Codex CLI](docs/CODEX.md). One request starts a long, multi-phase audit of a folder or a git repository. All audit state lives on disk, so an audit continues where it stopped after a usage-limit reset. The output is an English report in Markdown, HTML, JSON and SARIF 2.1.0. With `--lang tr` the report is Turkish, and an English version follows on request.
 
 > **Status (version 1.0.2):** the engine, all pinned scanners (Go toolchain included), local-only SCA, the agent orchestration with a fresh-eyes final review, unattended runs, the Claude Code plugin and Codex support work. The PoC verification sandbox (ADR-0006, ADR-0008) runs its checks in containers without network when a Docker engine answers. Without Docker, findings rest on engine-verified static evidence and the final review. Security guarantees: [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -159,6 +159,26 @@ On Foundry, Bedrock and Vertex, also set `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHRO
 
 kalkan records only the name of a key variable, never its value. A low rate limit: `kalkan run set --max-parallel 2`. Site docs: `site/docs.html#api`.
 
+## Review saved audits
+
+From a checkout with the virtual environment active, select the runs root with
+`KALKAN_RUNS_DIR` if needed. These commands read existing reports or build artifacts offline.
+
+```sh
+kalkan run history --limit 20
+kalkan run history --html > history.html
+kalkan run compare OLD_RUN_ID NEW_RUN_ID --json
+kalkan sca nuget-assets obj/project.assets.json --cyclonedx > inventory.cdx.json
+```
+
+History shows completion separately from coverage. Compare runs of the same scope in time
+order. An absent finding needs follow-up before marking it fixed. The NuGet inventory reads
+an existing restore output and does not change the audit or its coverage.
+
+Use `--max-tokens N` with `audit` or `unattended` to check recorded input, cache and output
+tokens between rounds. Repeat the flag on resume. A single round can exceed the threshold.
+For Codex use a trusted checkout and trusted local targets only. See [Codex setup](docs/CODEX.md).
+
 ## Disk usage and cleanup
 
 - `kalkan clean` shows what kalkan keeps on the machine: the engine, the tools, the vulnerability databases, the caches and the runs, each with its size. Measured once on one Windows 11 machine on 2026-10-29 (plugin): tools 1.53 GB, databases 3.67 GB. `kalkan doctor` shows the same sizes in its `footprint` row.
@@ -240,7 +260,7 @@ Details and tests: [docs/SECURITY.md](docs/SECURITY.md).
 - Plugin: the PreToolUse hook (`kalkan.plugin_hook`) gives `allow` or `deny` to every call of a kalkan subagent. Reads are allowed only in the `target/` and `tasks/` folders of its own run. One exception: the tool outputs of the same session that Claude Code saves in its `tool-results` folder (Read only). Writes are allowed only to the `result.json` of its own task. Bash, Edit, WebFetch, WebSearch and MCP tools get `deny`.
 - While a session runs a kalkan audit, the hook also denies the network tools of that session. It does not touch other sessions.
 
-**3. No data leaves the machine, except the traffic of your own Claude session to Anthropic or to your API provider.**
+**3. Scanners work locally by default. Agents may send source context to your model provider.**
 
 - Local mode, the default: no scanner and no SCA tool uses the network. OSV-Scanner runs with `--offline`. Grype uses its downloaded database without an update.
 - Kingfisher never asks the provider about a found secret (`--no-validate`) and never checks for updates (`--no-update-check`). Both flags stay on with `--online` too. No secret value reaches a kalkan file.
@@ -253,7 +273,7 @@ Details and tests: [docs/SECURITY.md](docs/SECURITY.md).
 - The `--allow-build-network` flag is opt-in and off by default. With it, the app-level PoC sandbox pulls and builds the images of the target's compose stack with network access. The running stack never gets internet. Without the flag, kalkan pulls and builds no image during an audit.
 - Test: the tools ran through a local trap proxy that counts the connections. Local mode made zero connections. This is a `tools` test: it runs by hand, and CI skips it.
 
-**What leaves the machine:** the traffic of your Claude session to Anthropic or to your API provider (with the target code that the agents read), the tool and database downloads (at setup), the clone of a git URL target, the sandbox base images of `kalkan sandbox pull`, the opt-in `--online` flag and the opt-in `--allow-build-network` flag.
+**What leaves the machine:** your Claude Code or Codex traffic to Anthropic, OpenAI or your API provider (with the target code that the agents read), the tool and database downloads (at setup), the clone of a git URL target, the sandbox base images of `kalkan sandbox pull`, the opt-in `--online` flag and the opt-in `--allow-build-network` flag.
 
 **Residual risks:** in plugin mode the main session follows your permission mode. With `bypassPermissions`, the permission questions of the other calls go away. The `deny` of the hook still holds in this mode (measured with Claude Code 2.1.301). The network command list is a heuristic. In Codex mode a subagent has a shell. Full list: [docs/SECURITY.md](docs/SECURITY.md#residual-risks).
 

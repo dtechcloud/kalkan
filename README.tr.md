@@ -13,7 +13,7 @@
   <a href="README.md">English</a>
 </p>
 
-kalkan, Claude Code içinde çalışan bir kaynak kod güvenlik denetim aracıdır. Tek bir istek, bir klasör veya git reposu üzerinde uzun ve çok aşamalı bir denetim başlatır. Denetimin bütün durumu diskte durur. Bu yüzden denetim, kullanım limiti sıfırlanınca kaldığı yerden devam eder. Rapor varsayılan olarak İngilizce. `--lang tr` ile rapor Türkçe olur ve istersen İngilizce sürümü de üretilir. Biçimler: Markdown, HTML, JSON ve SARIF 2.1.0.
+kalkan, Claude Code ve [Codex CLI](docs/CODEX.md) ile çalışan bir kaynak kod güvenlik denetim aracıdır. Tek bir istek, bir klasör veya git reposu üzerinde uzun ve çok aşamalı bir denetim başlatır. Denetimin bütün durumu diskte durur. Bu yüzden denetim, kullanım limiti sıfırlanınca kaldığı yerden devam eder. Rapor varsayılan olarak İngilizce. `--lang tr` ile rapor Türkçe olur ve istersen İngilizce sürümü de üretilir. Biçimler: Markdown, HTML, JSON ve SARIF 2.1.0.
 
 > **Durum (sürüm 1.0.2):** Motor, sabit sürümlü bütün tarayıcılar (Go dahil), tamamen yerel SCA, taze göz son incelemeli ajan orkestrasyonu, gözetimsiz çalışma, Claude Code eklentisi ve Codex desteği çalışıyor. PoC doğrulama sandbox'ı (ADR-0006, ADR-0008), bir Docker motoru yanıt verdiğinde kontrollerini ağsız konteynerlerde çalıştırır. Docker yoksa bulgular, motorun doğruladığı statik kanıta ve son incelemeye dayanır. Güvenlik garantileri: [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -159,6 +159,26 @@ Foundry, Bedrock ve Vertex'te ayrıca `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC
 
 kalkan bir anahtarın yalnızca değişken adını kaydeder, değerini kaydetmez. Hız limiti düşükse: `kalkan run set --max-parallel 2`. Site belgesi: `site/docs.html#api`.
 
+## Geçmiş denetimleri inceleme
+
+Kalkan klasöründe sanal ortamı etkinleştir. Gerekirse rapor klasörünü
+`KALKAN_RUNS_DIR` ile seç. Bu komutlar kayıtlı sonuçları çevrimdışı okur.
+
+```sh
+kalkan run history --limit 20
+kalkan run history --html --lang tr > gecmis.html
+kalkan run compare ESKI_RUN_ID YENI_RUN_ID --json
+kalkan sca nuget-assets obj/project.assets.json --cyclonedx > envanter.cdx.json
+```
+
+Denetimin bitmesi ve kapsamın tamamlanması ayrı gösterilir. Aynı kapsamdaki denetimleri
+eskiden yeniye sırala. Son raporda görünmeyen bulguları kapatmadan önce doğrula. NuGet
+envanteri mevcut derleme çıktısını okur. Denetim sonuçlarını veya kapsamını değiştirmez.
+
+`audit` ve `unattended` komutlarında `--max-tokens N` ile girdi, önbellek ve çıktı tokenlarının
+toplamını turlar arasında kontrol edebilirsin. Devam ederken seçeneği tekrar ver. Tek tur eşiği
+aşabilir. Codex ile yalnızca güvendiğin yerel projeleri kullan. [Codex kurulumu](docs/CODEX.md)
+
 ## Disk kullanımı ve temizlik
 
 - `kalkan clean`, kalkan'ın makinede tuttuklarını boyutlarıyla gösterir: motor, araçlar, güvenlik açığı veritabanları, önbellekler ve run'lar. 2026-10-29'da bir Windows 11 makinesinde bir kez ölçüldü (eklenti): araçlar 1,53 GB, veritabanları 3,67 GB. `kalkan doctor` aynı boyutları `footprint` satırında gösterir.
@@ -240,7 +260,7 @@ Ayrıntılar ve testler [docs/SECURITY.md](docs/SECURITY.md) dosyasında (İngil
 - Eklenti: PreToolUse hook'u (`kalkan.plugin_hook`) bir kalkan alt ajanının her çağrısına `allow` veya `deny` verir. Okuma yalnızca kendi run'ının `target/` ve `tasks/` klasörlerinde serbest. Tek istisna: Claude Code'un `tool-results` klasörüne kaydettiği, aynı oturumun araç çıktıları (yalnızca Read). Yazma yalnızca kendi görevinin `result.json` dosyasına serbest. Bash, Edit, WebFetch, WebSearch ve MCP araçları reddedilir.
 - Bir oturum kalkan denetimi yürütürken hook o oturumun ağ araçlarını da reddeder. Diğer oturumlara dokunmaz.
 
-**3. Senin Claude oturumunun Anthropic'e veya API sağlayıcına giden trafiği dışında hiçbir veri makineden çıkmaz.**
+**3. Tarayıcılar varsayılan olarak yerel çalışır. Ajanlar okudukları kodu model sağlayıcına gönderebilir.**
 
 - Varsayılan yerel mod: hiçbir tarayıcı ve SCA aracı ağı kullanmaz. OSV-Scanner `--offline` ile çalışır. Grype indirdiği veritabanını güncelleme yapmadan kullanır.
 - Kingfisher bulduğu sırları sağlayıcı servisine sormaz (`--no-validate`) ve güncelleme kontrolü yapmaz (`--no-update-check`). Bu iki bayrak `--online` ile de kapalı kalır. Sır değerleri kalkan dosyalarına yazılmaz.
@@ -253,7 +273,7 @@ Ayrıntılar ve testler [docs/SECURITY.md](docs/SECURITY.md) dosyasında (İngil
 - `--allow-build-network` bayrağı isteğe bağlıdır ve varsayılan olarak kapalıdır. Bu bayrakla uygulama seviyesindeki PoC sandbox'ı, hedefin compose yığınının imajlarını ağ erişimiyle çeker ve derler. Çalışan yığın internete hiç çıkmaz. Bu bayrak olmadan kalkan denetim sırasında hiçbir imaj çekmez ve derlemez.
 - Test: araçlar, bağlantıları sayan yerel bir tuzak proxy ile çalıştı. Yerel modda sıfır bağlantı oldu. Bu bir `tools` testidir: elle çalışır, CI onu atlar.
 
-**Makineden ne çıkar:** Claude oturumunun Anthropic'e veya API sağlayıcına giden trafiği (ajanların okuduğu hedef kodu dahil), araç ve veritabanı indirmeleri (kurulumda), git URL hedefinin klonu, `kalkan sandbox pull` ile indirilen sandbox temel imajları, isteğe bağlı `--online` bayrağı ve isteğe bağlı `--allow-build-network` bayrağı.
+**Makineden ne çıkar:** Claude Code veya Codex oturumunun Anthropic, OpenAI veya API sağlayıcına giden trafiği (ajanların okuduğu hedef kodu dahil), araç ve veritabanı indirmeleri (kurulumda), git URL hedefinin klonu, `kalkan sandbox pull` ile indirilen sandbox temel imajları, isteğe bağlı `--online` bayrağı ve isteğe bağlı `--allow-build-network` bayrağı.
 
 **Kalan riskler:** Eklenti modunda ana oturum senin izin moduna uyar. `bypassPermissions` ile çalışırsan diğer çağrıların izin soruları kalkar. Hook'un `deny` kararı bu modda da geçerli (Claude Code 2.1.301 ile ölçüldü). Ağ komutu listesi bir sezgiseldir. Codex modunda alt ajanın shell'i var. Tam liste: [docs/SECURITY.md](docs/SECURITY.md#residual-risks).
 
