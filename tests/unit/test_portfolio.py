@@ -132,3 +132,19 @@ def test_independent_labels_include_missed_groups_and_exclude_unknowns(runs):
     assert result["scores"][1]["partial"]
     with pytest.raises(ValidationError):
         benchmark(data, {confirmed[0]: "yes"})
+
+
+def test_share_omits_arbitrary_user_controlled_text(runs, capsys):
+    from kalkan.report.portfolio import share
+
+    data = portfolio(runs, {}, TODAY)
+    data["groups"][0]["decision"]["owner"] = "PRIVATE_OWNER"
+    data["groups"][0]["decision"]["reason"] = "PRIVATE_REASON"
+    data["groups"][0]["sources"][0]["title"] = "PRIVATE_TITLE"
+    data["runs"][0]["version"] = "PRIVATE_VERSION"
+    html = share(data, "tr", TODAY)
+    assert "Denetim özeti" in html and "Kısmi veya yarım" in html
+    assert "PRIVATE" not in html and "shop" not in html and "<script" not in html
+    assert data["groups"][0]["key"] not in html
+    assert main(["run", "portfolio", *(r.name for r in runs), "--share"]) == 0
+    assert "Audit overview" in capsys.readouterr().out

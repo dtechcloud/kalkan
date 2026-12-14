@@ -79,3 +79,11 @@ are counted separately and excluded from precision. Recall includes all labeled 
 Empty denominators yield null. Stability is the intersection divided by the union of
 confirmed groups. Scores include coverage flags, engine version, profile and available usage.
 Only use these numbers for a comparable dataset. A customer's manual labels must stay local.
+
+## Share a summary
+
+`kalkan run portfolio FIRST_RUN SECOND_RUN --share --lang tr > overview.html` writes
+an aggregate HTML page with the date, renderer version, counts and coverage limitations.
+It omits report identifiers, paths, titles, evidence, group IDs, ownership, free text,
+models and costs. Review the numbers before distribution. This command does not send
+the file. The detailed `--html` page and JSON outputs are for internal use.

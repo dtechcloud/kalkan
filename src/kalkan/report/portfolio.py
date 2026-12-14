@@ -37,6 +37,11 @@ def register(commands: argparse._SubParsersAction) -> None:
     formats.add_argument(
         "--benchmark", type=Path, metavar="LABELS", help="score against human labels"
     )
+    formats.add_argument(
+        "--share",
+        action="store_true",
+        help="export a standalone aggregate-only HTML summary to stdout",
+    )
     parser.set_defaults(func=_command)
 
 
@@ -344,12 +349,62 @@ def benchmark(data: dict, labels: dict) -> dict:
     }
 
 
+def share(data: dict, lang: str, today: date) -> str:
+    """Render only static labels and numeric aggregates. No source strings or embedded JSON."""
+    from kalkan import __version__
+
+    def t(en: str, tr: str) -> str:
+        return tr if lang == "tr" else en
+
+    title = t("Audit overview", "Denetim özeti")
+    total = len(data["runs"])
+    gaps = sum(r["partial"] or not r["complete"] for r in data["runs"])
+    cards = [
+        (t("Reports", "Rapor"), total),
+        (t("Partial or unfinished", "Kısmi veya yarım"), gaps),
+        (t("Confirmed groups", "Doğrulanmış grup"), data["confirmed_groups"]),
+        (t("Pending groups", "Bekleyen grup"), data["pending_groups"]),
+    ]
+    stats = "".join(
+        f"<article><span>{label}</span><strong>{n}</strong></article>" for label, n in cards
+    )
+    metrics = [
+        (t("Non-rejected records", "Reddedilmeyen kayıt"), data["open_records"]),
+        (
+            t("Distinct groups with active records", "Aktif kayıt içeren tekil grup"),
+            data["open_groups"],
+        ),
+        (t("Groups with different verdicts", "Farklı kararlar içeren grup"), data["mixed_groups"]),
+        (t("Rejected records", "Reddedilen kayıt"), data["rejected_records"]),
+        (t("Reviews due", "İnceleme gerekli"), data["review_due"]),
+    ]
+    lines = "".join(
+        f'<div class="bar"><span>{label}</span><b>{value}</b></div>' for label, value in metrics
+    )
+    note = t(
+        "Counts cover the selected reports only. A confirmed group has at least one "
+        "confirmed record. Historical records may have since been resolved.",
+        "Sayılar yalnız seçilen raporları kapsar. Doğrulanmış bir grupta en az bir "
+        "doğrulanmış kayıt bulunur. Geçmiş kayıtlar sonradan çözümlenmiş olabilir.",
+    )
+    return f"""<!doctype html><html lang="{lang}"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>{title}</title><style>{_STYLE}</style>
+<main><header><b>◆ kalkan</b><small>{today.isoformat()} · v{__version__}</small></header>
+<h1>{title}</h1><section>{stats}</section><div class="box">{lines}</div>
+<p>{note}</p></main></html>"""
+
+
 def _command(args: argparse.Namespace) -> int:
     try:
         review = read_json(args.review, enforce_limits=False) if args.review else {}
     except (OSError, ValueError, RecursionError) as exc:
         raise ValidationError("cannot load review file") from exc
     data = portfolio([resolve_run(name) for name in args.runs], review, date.today())
+    if args.share:
+        print(share(data, args.lang, date.today()))
+        return 0
     if args.benchmark:
         try:
             labels = read_json(args.benchmark, enforce_limits=False)
