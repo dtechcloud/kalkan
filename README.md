@@ -174,6 +174,8 @@ kalkan sca nuget-assets obj/project.assets.json --cyclonedx > inventory.cdx.json
 kalkan sca nuget-assets obj/project.assets.json --run RUN_ID --manifest src/App.csproj --json
 ```
 
+[Group findings and track review decisions](docs/PORTFOLIO.md) with `kalkan run portfolio FIRST_RUN SECOND_RUN --html`. Select related reports only.
+
 Use the relative project path from the saved summary. The comparison checks for recorded package names and versions in the supplied inventory. Matching pins alone cannot establish freshness or full dependency coverage. The saved run stays unchanged.
 
 The HTML coverage panel groups gaps by reason. Select **Show runs** to filter the table. A finished run may still have partial coverage.

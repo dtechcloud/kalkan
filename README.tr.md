@@ -174,6 +174,8 @@ kalkan sca nuget-assets obj/project.assets.json --cyclonedx > envanter.cdx.json
 kalkan sca nuget-assets obj/project.assets.json --run RUN_ID --manifest src/App.csproj --json
 ```
 
+Aynı projeye ait raporları `kalkan run portfolio ILK_RUN IKINCI_RUN --html --lang tr` ile birleştir. [Grupları ve inceleme kararlarını düzenleme](docs/PORTFOLIO.md).
+
 Kayıtlı özetteki göreli proje yolunu kullan. Karşılaştırma, kayıtlı paket adlarını ve sürümlerini verdiğin envanterde arar. Eşleşme, envanterin güncelliğini veya kapsamın tam olduğunu kanıtlamaz. Denetim kaydı değişmez.
 
 HTML raporundaki kapsam takibi bölümü eksikleri nedenine göre gruplar. Tabloyu süzmek için **Denetimleri göster** düğmesini kullan. Biten bir denetimin kapsamı kısmi olabilir.

@@ -307,6 +307,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     _add_json_option(setter)
     setter.set_defaults(func=_cmd_run_set)
 
+    from kalkan.report import portfolio
+
+    portfolio.register(run_sub)
     history = run_sub.add_parser("history", help="List saved report summaries, newest first.")
     history.add_argument("--filter", default="", help="case-insensitive substring of the run ID")
     history.add_argument("--limit", type=_positive_int, help="stop after N reports")

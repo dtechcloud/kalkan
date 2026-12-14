@@ -1020,3 +1020,10 @@ describe this comparison only. Freshness remains unverified and the gap remains 
 No files are updated. CycloneDX export remains a separate inventory operation.
 `run history` also shows counts of NuGet pins and version ranges in saved summaries,
 without embedding manifest paths or restore locations.
+
+### Portfolio
+
+The [portfolio command](PORTFOLIO.md) reads explicitly selected archives. Membership is
+editable independently of the original findings. A group with any confirmed member counts
+as confirmed, then pending if any member needs validation, otherwise rejected. Mixed groups
+retain every source verdict. Human decisions do not change historical counts.

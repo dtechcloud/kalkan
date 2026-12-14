@@ -1,0 +1,48 @@
+# Review related audit reports
+
+Choose runs from a single project. The IDs are positional and explicit. The command reads
+`report/summary.json` and `report/findings.json`, including archived reports after cleanup.
+It does not open the target or contact a model. If a file is missing, invalid or the counts
+disagree, the command stops. A partial report remains partial.
+
+```sh
+kalkan run portfolio FIRST_RUN SECOND_RUN --html > combined.html
+kalkan run portfolio FIRST_RUN SECOND_RUN --template > review.json
+kalkan run portfolio FIRST_RUN SECOND_RUN --review review.json --html > reviewed.html
+```
+
+## Correct the grouping
+
+A record is identified by `RUN_ID/FINDING_ID`. Default groups use a digest of the exact
+fingerprint. A common fingerprint across unrelated projects can be coincidental. A renamed
+file can also split a group. The count is a starting point for review. Every source ID
+remains visible. The command excludes duplicates folded by the original report and lists
+rejected records separately in the totals.
+
+The template contains two maps. In `assignments` give records the same group ID to join them,
+or a distinct ID to split them. Keep IDs to 80 ASCII letters, digits, underscores, periods
+and hyphens, starting with a letter or digit. Remove decisions for any groups emptied by
+the edit. Omit `--review` to restore default grouping. Keep the private review file outside
+the audited project. A new template goes to stdout. Use a different filename when reading
+an existing review.
+
+## Follow up
+
+In `decisions` the keys are group IDs. Unlisted groups default to `open`. Each entry can carry
+an owner, reason, state and optional review date. For example, this accepts a risk temporarily.
+
+```json
+{
+  "owner": "platform",
+  "state": "accepted",
+  "reason": "Revisit during the next release review",
+  "review_on": "2027-01-15"
+}
+```
+
+`in_progress`, `accepted` and `fixed` require an owner and reason. Accepted risks need a
+review date. Reviews become due on the local calendar day specified. A human confirming
+a fix must set `verified_run` to a selected run ID. A fix requires review again when the
+latest run changes, has partial coverage, is unfinished or still lists an active record.
+Use chronological ordering for decisions about fixes. Original verdicts remain in the
+report and all historical counts. A missing observation alone never closes a finding.

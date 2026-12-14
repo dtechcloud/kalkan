@@ -1,0 +1,266 @@
+# SPDX-License-Identifier: MIT
+"""A local portfolio of archived reports. Original findings and decisions stay separate."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+from collections import Counter, defaultdict
+from datetime import date
+from html import escape
+from pathlib import Path
+from typing import Any
+
+from kalkan.errors import ValidationError
+from kalkan.findings.merge import is_duplicate, read_json, severity_of
+from kalkan.findings.validate import validate_findings
+from kalkan.report.dashboard import _STYLE
+from kalkan.report.history import _row
+from kalkan.run.ids import resolve_run
+
+_GROUP = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+_STATES = ("open", "in_progress", "accepted", "fixed")
+
+
+def register(commands: argparse._SubParsersAction) -> None:
+    parser = commands.add_parser("portfolio", help="Group findings across related saved reports.")
+    parser.add_argument("runs", nargs="+", metavar="RUN_ID", help="related runs, oldest first")
+    parser.add_argument("--review", type=Path, help="local grouping and decision JSON")
+    parser.add_argument("--lang", choices=("en", "tr"), default="en", help="HTML language")
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument("--template", action="store_true", help="write editable JSON to stdout")
+    formats.add_argument("--html", action="store_true", help="write a local portfolio to stdout")
+    formats.add_argument("--json", action="store_true", help="write grouped records to stdout")
+    parser.set_defaults(func=_command)
+
+
+def _read(run: Path) -> tuple[dict, list]:
+    try:
+        summary = _row(run)
+        findings = read_json(
+            run / "report/findings.json", max_bytes=64 * 1024 * 1024, enforce_limits=False
+        )
+        if validate_findings(findings):
+            raise ValidationError(f"{run.name}: invalid saved findings")
+    except (OSError, RecursionError, ValueError) as exc:
+        raise ValidationError(f"{run.name}: cannot read the saved report") from exc
+    items = [f for f in findings if not is_duplicate(f)]
+    counts = Counter(f["verdict"] for f in items)
+    if (counts["confirmed"], counts["needs_validation"], counts["rejected"]) != (
+        summary["confirmed"],
+        summary["pending"],
+        summary["rejected"],
+    ):
+        raise ValidationError(f"{run.name}: saved findings and summary counts differ")
+    return summary, items
+
+
+def _decision(raw: object, last: str, current: bool, today: date) -> dict:
+    if not isinstance(raw, dict) or raw.keys() - {
+        "owner",
+        "state",
+        "reason",
+        "review_on",
+        "verified_run",
+    }:
+        raise ValidationError("invalid decision fields")
+    owner, reason = raw.get("owner", ""), raw.get("reason", "")
+    state = raw.get("state", "open")
+    if state not in _STATES or not all(
+        isinstance(v, str) and len(v) <= 500 and v.isprintable() for v in (owner, reason)
+    ):
+        raise ValidationError("invalid owner, state or reason")
+    deadline = raw.get("review_on")
+    when = None
+    if deadline is not None:
+        try:
+            when = date.fromisoformat(deadline)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("review_on must be an ISO date") from exc
+        if when.isoformat() != deadline:
+            raise ValidationError("review_on must use YYYY-MM-DD")
+    verified = raw.get("verified_run")
+    if state != "open" and not (owner.strip() and reason.strip()):
+        raise ValidationError("a decision needs an owner and reason")
+    if state == "accepted" and not deadline:
+        raise ValidationError("accepted risk requires review_on")
+    if state == "fixed" and (not isinstance(verified, str) or not verified):
+        raise ValidationError("a verified fix requires verified_run")
+    if state != "fixed" and verified is not None:
+        raise ValidationError("verified_run applies only to fixed decisions")
+    due = when is not None and when <= today
+    if state == "fixed" and (last != verified or current):
+        due = True
+    return {
+        "state": state,
+        "owner": owner,
+        "reason": reason,
+        "review_on": deadline,
+        "verified_run": verified,
+        "review_due": due,
+    }
+
+
+def portfolio(runs: list[Path], review: dict, today: date) -> dict[str, Any]:
+    if len(runs) < 2 or len(set(runs)) != len(runs):
+        raise ValidationError("select at least two distinct runs in the same project")
+    if not isinstance(review, dict) or review.keys() - {"assignments", "decisions"}:
+        raise ValidationError("use assignments and decisions in the review file")
+    overrides = review.get("assignments", {})
+    decisions = review.get("decisions", {})
+    if not isinstance(overrides, dict) or not isinstance(decisions, dict):
+        raise ValidationError("expected JSON objects for assignments and decisions")
+    groups = defaultdict(list)
+    summaries = []
+    assignments = {}
+    for run in runs:
+        summary, items = _read(run)
+        summaries.append(summary)
+        for item in items:
+            ref = f"{run.name}/{item['id']}"
+            if ref in assignments:
+                raise ValidationError("ambiguous finding ID in a saved report")
+            identity = item.get("fingerprint") or ref
+            digest = hashlib.sha256(identity.encode()).hexdigest()[:24]
+            key = overrides.get(ref, digest)
+            if not isinstance(key, str) or not _GROUP.fullmatch(key):
+                raise ValidationError("expected a short group ID with letters, digits, . - or _")
+            assignments[ref] = key
+            groups[key].append(
+                {
+                    "run_id": run.name,
+                    "id": item["id"],
+                    "title": item["title"],
+                    "verdict": item["verdict"],
+                    "severity": severity_of(item),
+                }
+            )
+    if overrides.keys() - assignments.keys() or decisions.keys() - groups.keys():
+        raise ValidationError("review references unknown records or groups")
+    rows = []
+    last = runs[-1].name
+    run_ids = {run.name for run in runs}
+    for key, sources in groups.items():
+        active = {s["run_id"] for s in sources if s["verdict"] != "rejected"}
+        decision = _decision(decisions.get(key, {}), last, last in active, today)
+        if decision["state"] == "fixed":
+            if decision["verified_run"] not in run_ids:
+                raise ValidationError("verified_run must be among the selected runs")
+            if not summaries[-1]["complete"] or summaries[-1]["partial"]:
+                decision["review_due"] = True
+        verdicts = {s["verdict"] for s in sources}
+        verdict = next(v for v in ("confirmed", "needs_validation", "rejected") if v in verdicts)
+        rows.append(
+            {
+                "key": key,
+                "verdict": verdict,
+                "mixed": len(verdicts) > 1,
+                "open_records": sum(s["verdict"] != "rejected" for s in sources),
+                "sources": sources,
+                "decision": decision,
+            }
+        )
+    rows.sort(key=lambda row: (row["verdict"], -row["open_records"], row["key"]))
+    return {
+        "runs": [
+            {"run_id": r["run_id"], "partial": r["partial"], "complete": r["complete"]}
+            for r in summaries
+        ],
+        "confirmed_groups": sum(row["verdict"] == "confirmed" for row in rows),
+        "pending_groups": sum(row["verdict"] == "needs_validation" for row in rows),
+        "mixed_groups": sum(row["mixed"] for row in rows),
+        "open_records": sum(row["open_records"] for row in rows),
+        "open_groups": sum(bool(row["open_records"]) for row in rows),
+        "rejected_records": sum(r["rejected"] for r in summaries),
+        "review_due": sum(row["decision"]["review_due"] for row in rows),
+        "groups": rows,
+    }
+
+
+def template(data: dict) -> dict:
+    return {
+        "assignments": {
+            f"{s['run_id']}/{s['id']}": row["key"] for row in data["groups"] for s in row["sources"]
+        },
+        "decisions": {
+            row["key"]: {k: v for k, v in row["decision"].items() if k != "review_due"}
+            for row in data["groups"]
+        },
+    }
+
+
+def render(data: dict, lang: str) -> str:
+    def t(en, tr):
+        return tr if lang == "tr" else en
+
+    title = t("Combined audit report", "Birleşik denetim raporu")
+    cards = [
+        (t("Reports", "Rapor"), len(data["runs"])),
+        (t("Open records", "Açık kayıt"), data["open_records"]),
+        (t("Groups with open records", "Açık kayıt içeren grup"), data["open_groups"]),
+        (t("Rejected records", "Reddedilen kayıt"), data["rejected_records"]),
+    ]
+    stats = "".join(
+        f"<article><span>{label}</span><strong>{n}</strong></article>" for label, n in cards
+    )
+    rows = []
+    for row in data["groups"]:
+        d = row["decision"]
+        values = [d["owner"], d["reason"], d["review_on"], d["verified_run"]]
+        meta = " · ".join(escape(v) for v in values if v)
+        due = t("Review due", "İnceleme gerekli") if d["review_due"] else ""
+        sources = row["sources"]
+        first = next(s for s in sources if s["verdict"] == row["verdict"])
+        verdict = {
+            "confirmed": t("Confirmed", "Doğrulanmış"),
+            "needs_validation": t("Pending", "Bekleyen"),
+            "rejected": t("Rejected", "Reddedilmiş"),
+        }[row["verdict"]]
+        if row["mixed"]:
+            verdict += t(" · mixed verdicts", " · farklı kararlar")
+        state = d["state"] if row["open_records"] or d["state"] != "open" else ""
+        detail = "".join(
+            f"<p><small>{escape(s['run_id'])} / {escape(s['id'])}</small><br>"
+            f"{escape(s['title'])} · {escape(s['verdict'])} · {escape(s['severity'] or '—')}</p>"
+            for s in sources
+        )
+        rows.append(
+            f'<details class="box"><summary>{escape(first["title"])} · '
+            f"{len(sources)} {t('records', 'kayıt')} · <em>{verdict} {due or state}</em>"
+            f"</summary><p>{escape(row['key'])} · {state} · {meta}</p>{detail}</details>"
+        )
+    partial = sum(r["partial"] or not r["complete"] for r in data["runs"])
+    note = t("Partial or unfinished reports", "Kısmi veya yarım rapor")
+    info = t(
+        "Check group membership before acting. Original verdicts are preserved.",
+        "Grupları karar vermeden önce kontrol et. Kaynak kararları korunur.",
+    )
+    return f"""<!doctype html><html lang="{lang}"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>{title}</title><style>{_STYLE}details p{{max-width:none}}</style>
+<main><header><b>◆ kalkan</b></header><h1>{title}</h1><section>{stats}</section>
+<p>{t("Confirmed groups", "Doğrulanmış gruplar")} · {data["confirmed_groups"]}
+ · {t("Pending groups", "Bekleyen gruplar")} · {data["pending_groups"]}
+ · {t("Reviews due", "İnceleme gerekli")} · {data["review_due"]}</p>
+<p>{note} · {partial} / {len(data["runs"])} · {info}</p>{"".join(rows)}</main></html>"""
+
+
+def _command(args: argparse.Namespace) -> int:
+    try:
+        review = read_json(args.review, enforce_limits=False) if args.review else {}
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValidationError("cannot load review file") from exc
+    data = portfolio([resolve_run(name) for name in args.runs], review, date.today())
+    if args.html:
+        print(render(data, args.lang))
+    elif args.json or args.template:
+        print(json.dumps(template(data) if args.template else data, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"{data['open_records']} open records in {data['open_groups']} groups, "
+            f"{data['rejected_records']} rejected records, {data['review_due']} reviews due"
+        )
+    return 0
