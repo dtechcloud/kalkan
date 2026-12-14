@@ -145,6 +145,7 @@ _TR: Final[dict[str, str]] = {
     "partial_dead_tasks": "{n} ajan görevi bütün denemelerde başarısız oldu.",
     "partial_unvalidated": "Bütçe bittiği için {n} hunter adayı doğrulanamadı. Liste 1. bölümde.",
     "partial_no_state": "`state.json` yok. Çalıştırmanın durumu bilinmiyor.",
+    "partial_history": "Git geçmişi kapsam dışında kaldı.",
     "partial_unchecked_manifests": "{n} bağımlılık manifest dosyasının lockfile dosyası yok. SCA "
     "bu dosyaların sürüm aralıklarını ve dolaylı bağımlılıklarını kontrol etmedi.",
     "partial_database_gaps": "{n} SCA eşleştirme boşluğu var: yerel güvenlik açığı veritabanı "
@@ -183,6 +184,8 @@ _TR: Final[dict[str, str]] = {
     "indirir) veya hedefte bir `vendor/` klasörü. İkisi de gosec'e tam tip bilgisi verir.",
     "gaps_packages_fix_govulncheck": "Çözüm: `kalkan sca reach --online` (hedefin Go "
     "modüllerini indirir) veya hedefte bir `vendor/` klasörü.",
+    "gaps_history": "Git geçmişi taranmadı, gitleaks-history ve kingfisher-history çalışmadı. "
+    "Neden: {reason}.",
     "gaps_long_paths": "{n} dosyanın tam yolu {limit} veya daha fazla karakter. Opengrep bu "
     "dosyaları uyarı vermeden atlayabilir. Sebep: Opengrep'in çekirdek programı uzun yolları "
     "desteklemiyor. LongPathsEnabled=1 bu sınırı kaldırmıyor.",
@@ -426,6 +429,7 @@ _TR: Final[dict[str, str]] = {
     "exec_partial_ledger_open": "{n} kapsam birimi açık",
     "exec_partial_dead_tasks": "{n} ajan görevi başarısız oldu",
     "exec_partial_no_state": "`state.json` yok",
+    "exec_partial_history": "Git geçmişi eksik",
     "exec_partial_unchecked_manifests": "{n} manifest dosyasında lockfile yok",
     "exec_partial_database_gaps": "{n} SCA veritabanı boşluğu",
     "exec_partial_tools_only": "yalnızca araç modu: ajan doğrulaması yok",
@@ -528,6 +532,7 @@ _TR: Final[dict[str, str]] = {
     "exec_gap_skipped": "`{engine}` {n} dosyayı atladı.",
     "exec_gap_packages": "`{engine}` {n} Go paketini tam yükleyemedi.",
     "exec_gap_long_paths": "{n} dosyanın yolu çok uzun. Opengrep bu dosyaları atlayabilir.",
+    "exec_gap_history": "Git geçmişi taranmadı (gitleaks-history ve kingfisher-history çalışmadı).",
     "exec_gaps_detail": "Ayrıntılar tam raporun 2.6 bölümünde.",
     "exec_warnings": "{n} uyarı var. Liste tam raporun A.4 bölümünde.",
     "exec_cov_limits": "Sınırlar",
@@ -638,6 +643,7 @@ _EN: Final[dict[str, str]] = {
     "partial_unvalidated": "Hunter candidates without validation (budget exhausted): {n}. "
     "Section 1 lists them.",
     "partial_no_state": "`state.json` is missing. The run status is unknown.",
+    "partial_history": "Git history coverage is missing.",
     "partial_unchecked_manifests": "Dependency manifests without a lockfile: {n}. SCA did not "
     "check their version ranges or transitive dependencies.",
     "partial_database_gaps": "SCA matching gaps: {n}. A local vulnerability database was "
@@ -675,6 +681,8 @@ _EN: Final[dict[str, str]] = {
     "the target) or a `vendor/` folder in the target. Both give gosec full type information.",
     "gaps_packages_fix_govulncheck": "Fix: `kalkan sca reach --online` (downloads the Go "
     "modules of the target) or a `vendor/` folder in the target.",
+    "gaps_history": "The git history was not scanned: gitleaks-history and kingfisher-history "
+    "did not run. Reason: {reason}.",
     "gaps_long_paths": "Files with an absolute path of {limit} or more characters: {n}. Opengrep "
     "may skip them without a warning. Cause: the Opengrep core program is not long-path aware. "
     "LongPathsEnabled=1 does not lift this limit.",
@@ -918,6 +926,7 @@ _EN: Final[dict[str, str]] = {
     "exec_partial_ledger_open": "open coverage units: {n}",
     "exec_partial_dead_tasks": "failed agent tasks: {n}",
     "exec_partial_no_state": "`state.json` is missing",
+    "exec_partial_history": "missing Git history",
     "exec_partial_unchecked_manifests": "manifests without a lockfile: {n}",
     "exec_partial_database_gaps": "SCA database gaps: {n}",
     "exec_partial_tools_only": "tools-only mode: no agent validation",
@@ -1023,6 +1032,8 @@ _EN: Final[dict[str, str]] = {
     "exec_gap_skipped": "`{engine}`: files skipped: {n}.",
     "exec_gap_packages": "`{engine}`: Go packages not fully loaded: {n}.",
     "exec_gap_long_paths": "Files with a very long path: {n}. Opengrep may skip them.",
+    "exec_gap_history": "The git history was not scanned (gitleaks-history and "
+    "kingfisher-history did not run).",
     "exec_gaps_detail": "Section 2.6 of the full report has the details.",
     "exec_warnings": "Warnings: {n}. Section A.4 of the full report lists them.",
     "exec_cov_limits": "Limits",

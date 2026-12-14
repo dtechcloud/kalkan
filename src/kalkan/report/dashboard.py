@@ -85,6 +85,7 @@ def render_dashboard(data: dict[str, Any], lang: str = "en") -> str:
         f"<article><span>{label}</span><strong>{v}</strong></article>" for label, v in stats
     )
     labels = {
+        "history": t("Missing Git history", "Git geçmişi eksik"),
         "ledger_open": t("Open coverage units", "Açık kapsam birimleri"),
         "unchecked_manifests": t("Incomplete dependencies", "Eksik bağımlılık kapsamı"),
         "dead_tasks": t("Failed tasks", "Başarısız görevler"),
