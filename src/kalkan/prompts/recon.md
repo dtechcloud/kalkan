@@ -23,13 +23,17 @@ Do only the part for the `kind` in the input. Other recon tasks cover the other 
 - **surfaces:** every place where external or lower-trust input enters: HTTP and browser routes, RPC and GraphQL, queues and webhooks, file uploads and parsers, archives and documents, CLI arguments, environment and configuration, plugins, CI workflows, cloud events, LLM context and tool arguments, mobile deep links and web views, local IPC. For each surface, follow the main transformations to the security-relevant sinks (database, shell, file system, outbound HTTP, template, deserializer, crypto, auth decision). Record parallel paths to the same effect (legacy routes, batch jobs, admin variants).
 - **execution:** tests, fixtures and small harnesses that could later reproduce a finding with dummy data; compose files and Dockerfiles that start the application; build and test commands (do not run them); commands that would fetch dependencies or touch shared systems (mark them as prohibited); deployment facts that source cannot show but that decide security (reverse proxy, WAF, IAM, feature flags).
 
+### Scoped surfaces (input `scope`)
+
+When the input has `scope`, you map one segment of a large target: kind `surfaces`, only for the files below `scope.paths` (a path that ends with `/` is a folder). `architecture` holds what the first recon pass found about the whole target: read it for the product, the principals and the shared controls, and do not repeat it. Here a representative map is not enough: list every entry surface in the scope, one per route, handler, consumer, command or tool, with its file and line. Read shared code outside the scope (authentication, middleware, data access) only to set `auth` and `trust_boundary`; list no surface outside the scope. Keep `summary_md` short (at most 150 words, about the scope only).
+
 ### Method
 
 1. Start with the file inventory and manifests in the input. Use Glob to find route files, controllers, handlers, middleware, configuration and infrastructure files. Use Grep for framework markers (route decorators, `router.`, `@app.`, `@RequestMapping`, `http.HandleFunc`, `Route::`, `resources :`).
 2. Read the files that define structure: entry points, routers, middleware chains, auth setup, data access layers, configuration loaders.
 3. Every fact needs evidence: a file, a line and a quote. A fact you cannot quote goes to `uncertainties`.
 4. Stay broad, not deep. Do not hunt for bugs. When you notice a likely weakness, record the surface and add the class to `classes_of_interest`; the hunters will check it.
-5. Stop when your part is mapped. A large repository needs a representative map, not every file.
+5. Stop when your part is mapped. A large repository needs a representative map, not every file (with `scope`: every surface of the scope).
 
 ### Result fields
 

@@ -209,15 +209,34 @@ def sca_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def recon_input(ctx: RunContext, kind: str) -> dict[str, Any]:
-    """Return the input of a recon task of ``kind``."""
-    return {
+def recon_input(
+    ctx: RunContext, kind: str, segment: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Return the input of a recon task of ``kind``.
+
+    ``segment`` (a segmented ``deep`` run, :mod:`kalkan.run.segments`) adds ``scope``
+    (``name``, ``paths``, ``files``) and the ``architecture`` of the first recon pass, and keeps
+    only the deterministic results inside the scope.
+    """
+    candidates = load_candidates(ctx)
+    data: dict[str, Any] = {
         "kind": kind,
         "tech": run_tech(ctx),
         "inventory": file_inventory(ctx.target_dir),
-        "deterministic": deterministic_summary(load_candidates(ctx)),
-        "sca": sca_summary(load_vulns(ctx)),
     }
+    if segment is not None:
+        paths = [path for path in segment.get("paths") or [] if isinstance(path, str)]
+        scope = set(paths)
+        candidates = [item for item in candidates if _in_paths(item.get("file"), scope)]
+        data["scope"] = {
+            "name": segment.get("name"),
+            "paths": paths,
+            "files": segment.get("files"),
+        }
+        data["architecture"] = architecture_excerpt(ctx)
+    data["deterministic"] = deterministic_summary(candidates)
+    data["sca"] = sca_summary(load_vulns(ctx))
+    return data
 
 
 def architecture_excerpt(ctx: RunContext, limit: int = _ARCHITECTURE_CHARS) -> str:
@@ -482,8 +501,23 @@ def polish_input(batch: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def critic_input(ctx: RunContext, units: list[dict[str, Any]], wave: int) -> dict[str, Any]:
-    """Return the input of the coverage critic after hunt wave ``wave``."""
+def _in_paths(file: object, paths: set[str] | None) -> bool:
+    """Return True when ``paths`` is None, or ``file`` is one of them or below a folder path."""
+    if paths is None:
+        return True
+    if not isinstance(file, str) or not file:
+        return False
+    return file in paths or any(item.endswith("/") and file.startswith(item) for item in paths)
+
+
+def critic_input(
+    ctx: RunContext, units: list[dict[str, Any]], wave: int, files: set[str] | None = None
+) -> dict[str, Any]:
+    """Return the input of the coverage critic after hunt wave ``wave``.
+
+    ``files`` (a critic chunk of a segmented run, :func:`kalkan.run.plan.create_critic`) keeps
+    only the hunter candidates and surfaces of those files or folders.
+    """
     ledger = []
     for unit in units[:400]:
         ledger.append(
@@ -511,6 +545,8 @@ def critic_input(ctx: RunContext, units: list[dict[str, Any]], wave: int) -> dic
     for task_id, _ in tasks_of_type(ctx.state, "hunt", statuses=("done",)):
         data = read_task_json(ctx, task_id, "candidates.json")
         for item in (data or {}).get("candidates", []) if isinstance(data, dict) else []:
+            if not _in_paths(item.get("file"), files):
+                continue
             candidates.append(
                 {
                     key: item.get(key)
@@ -519,8 +555,9 @@ def critic_input(ctx: RunContext, units: list[dict[str, Any]], wave: int) -> dic
             )
     surfaces = [
         {key: surface.get(key) for key in ("id", "kind", "name", "file", "auth", "subsystem")}
-        for surface in load_surfaces(ctx)[:300]
-    ]
+        for surface in load_surfaces(ctx)
+        if _in_paths(surface.get("file"), files)
+    ][:300]
     return {
         "wave": wave,
         "profile": ctx.options["profile"],

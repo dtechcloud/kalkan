@@ -33,6 +33,7 @@ from kalkan.report.model import (
     localized,
     location_of,
     manifest_reason_key,
+    scope_text,
 )
 from kalkan.report.sbom import text_values
 
@@ -190,6 +191,7 @@ def _meta(doc: _Doc, model: ReportModel) -> None:
         (t(lang, "meta_target_kind"), md_inline(kind)),
         (t(lang, "meta_git_ref"), md_code(model.git_ref or "", table=True)),
         (t(lang, "meta_profile"), md_inline(i18n.profile_label(lang, model.profile))),
+        (t(lang, "meta_scope"), md_inline(scope_text(model, lang))),
         (t(lang, "meta_lang"), md_inline(model.run_lang)),
         (t(lang, "meta_created"), md_inline(fmt_ts(model.created_at))),
         (t(lang, "meta_updated"), md_inline(fmt_ts(model.updated_at))),
@@ -506,6 +508,8 @@ def _gaps(doc: _Doc, model: ReportModel) -> None:
                 doc.add(t(lang, "gaps_packages_more", n=gap.package_count - len(gap.packages)))
             if fix:
                 doc.add(t(lang, fix))
+    if model.history_gap:
+        doc.add(t(lang, "gaps_history", reason=md_inline(model.history_gap)))
     if model.long_paths:
         info = model.long_paths
         parts = [t(lang, "gaps_long_paths", n=info["count"], limit=info["limit"])]

@@ -101,3 +101,36 @@ def test_run_compare_on_the_command_line(tmp_path, monkeypatch, capsys):
     assert result["stability"] == 1.0 and len(result["runs"]) == 2
     assert main(["run", "compare", "20261015T120000Z-shop-a1b2"]) != 0
     capsys.readouterr()
+
+
+def test_history_distinguishes_returns_and_missing_observations():
+    old = model("old", finding(1), finding(2, line=30))
+    middle = model("middle", finding(2, line=30), finding(3, line=50), finding(5, line=90))
+    new = model(
+        "new",
+        finding(1),
+        finding(2, line=30),
+        finding(4, line=70),
+        finding(5, line=90, verdict="rejected"),
+    )
+    data = compare_models([old, middle, new])
+    assert data["changes"] == {
+        "continuing": 1,
+        "new": 1,
+        "not_observed": 1,
+        "reappeared": 1,
+        "rejected": 1,
+        "historical": 0,
+    }
+    assert "Absence does not establish a fix" in format_comparison(data)
+
+
+def test_exact_fingerprints_take_precedence_and_rejections_are_not_open():
+    data = compare_models(
+        [
+            model("a", finding(1), finding(2, line=16)),
+            model("b", finding(3, line=12), finding(1, verdict="rejected", line=15)),
+        ]
+    )
+    assert data["issues"][0]["change"] == "rejected"
+    assert data["open_in_all_runs"] == 1

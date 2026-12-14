@@ -271,6 +271,7 @@ def build_summary(
         "run_id": model.run_id,
         "generated_at": model.generated_at,
         "kalkan_version": model.kalkan_version,
+        "renderer_sha256": model.renderer_sha256,
         "lang": lang,
         "run_lang": model.run_lang,
         "target": {
@@ -284,7 +285,11 @@ def build_summary(
             "elapsed_seconds": model.elapsed_seconds(),
             "usage": model.usage,
             "usage_source": (
-                "claude stream-json result events (kalkan-audit rounds)"
+                "codex turn.completed events"
+                if model.usage and model.usage.get("hosts") == ["codex"]
+                else "claude and codex rounds"
+                if model.usage and "codex" in model.usage.get("hosts", [])
+                else "claude stream-json result events (kalkan-audit rounds)"
                 if model.usage
                 else "not recorded: an interactive session or a tools-only run"
             ),
@@ -353,6 +358,10 @@ def build_summary(
                 "open": model.ledger_open,
                 "by_status": model.ledger,
                 "closed_by_siblings": model.ledger_sibling_closed,
+                "plan_level": model.plan_level,
+                "segments": model.segments,
+                "ceiling_deferred": model.ceiling_deferred,
+                "budget_scaled_from": model.budget_scaled_from,
             }
             if model.ledger is not None
             else None

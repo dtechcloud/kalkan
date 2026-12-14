@@ -234,6 +234,11 @@ def usage_text(usage: Mapping[str, Any] | None) -> str:
     total_tokens = sum(int(value) for value in tokens.values() if isinstance(value, int))
     minutes = round((usage.get("active_seconds") or 0) / 60)
     api = [mode for mode in usage.get("auth") or [] if mode in API_MODES]
+    if usage.get("cost_usd") is None or "codex" in usage.get("hosts", []):
+        return (
+            f"total cost unavailable, {minutes} min active in "
+            f"{usage.get('rounds', 0)} rounds, {total_tokens:,} recorded tokens"
+        )
     basis = f"billed to {', '.join(api)}, estimate" if api else "API-equivalent"
     return (
         f"cost USD {usage.get('cost_usd', 0):.2f} ({basis}), {minutes} min active in "

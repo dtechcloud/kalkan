@@ -102,6 +102,7 @@ from kalkan import resources
 from kalkan.errors import KalkanError, StateError, ToolError, UnsafeInputError, ValidationError
 from kalkan.findings.deployment import check_live_paths, scan_deployments
 from kalkan.run import budget, events, ids, tech
+from kalkan.run import segments as segments_mod
 from kalkan.run.lock import run_lock
 from kalkan.run.state import (
     DOCKER_MODES,
@@ -121,7 +122,7 @@ from kalkan.schema.loader import shared_schema
 from kalkan.schema.validator import validate
 from kalkan.tools.platform import find_on_path
 from kalkan.util import paths
-from kalkan.util.safe_io import atomic_write_json, read_bounded
+from kalkan.util.safe_io import atomic_write_json, read_bounded, read_text_bounded
 from kalkan.util.text import escape_unsafe_diagnostic_characters
 from kalkan.util.winpath import (
     LONG_PATH_CONDITION,
@@ -1065,6 +1066,36 @@ def _remove_tree(path: Path) -> None:
             shutil.rmtree(path, onerror=retry)
 
 
+#: ``gitdir:`` of a linked worktree: ``<main checkout>/.git/worktrees/<name>``.
+_WORKTREE_GITDIR: Final = re.compile(r"(?:^|/)\.git/worktrees/[^/]+/?$")
+WORKTREE_HISTORY: Final = (
+    "the target is a git worktree: its history lives in the main checkout outside the target, "
+    "and kalkan never follows a gitdir outside the target (it could name another repository or "
+    "a network share); gitleaks-history and kingfisher-history do not run. To scan the history, "
+    "audit the main checkout, or a clone of it (git clone <main checkout> <folder>)"
+)
+
+
+def is_worktree(folder: Path) -> bool:
+    """Return True when ``folder/.git`` is the file of a linked git worktree.
+
+    Lexical only: the ``gitdir:`` value is read but never opened, so a UNC path in it causes no
+    network access.
+    """
+    entry = folder / ".git"
+    try:
+        if entry.is_symlink() or not entry.is_file():
+            return False
+        text = read_text_bounded(entry, 4096)
+    except (OSError, KalkanError):
+        return False
+    first = text.splitlines()[0].strip() if text else ""
+    if not first.startswith("gitdir:"):
+        return False
+    value = first[len("gitdir:") :].strip().replace("\\", "/")
+    return bool(value) and _WORKTREE_GITDIR.search(value) is not None
+
+
 def _local_history(
     folder: Path, run_dir: Path, timeout_seconds: int
 ) -> tuple[Path | None, dict[str, str]]:
@@ -1078,6 +1109,8 @@ def _local_history(
             "detail": "the target folder is not the root of a git work tree (no .git entry)",
         }
     git_folder = _git_folder(folder)
+    if git_folder is None and is_worktree(folder):
+        return None, {"status": "failed", "detail": WORKTREE_HISTORY}
     if git_folder is None:
         return None, {
             "status": "failed",
@@ -1186,6 +1219,8 @@ def init_run(
     mode: str = MODE_AGENTS,
     live_paths: Sequence[str] | None = None,
     not_live_paths: Sequence[str] | None = None,
+    max_agent_tasks: int | None = None,
+    allow_coarse: bool = False,
 ) -> RunContext:
     """Create a run for ``target`` (a local folder or a git URL) and return its context.
 
@@ -1206,6 +1241,15 @@ def init_run(
     :func:`clone_repository` and :func:`checkout_ref`.
     """
     canonical = _check_options(profile, lang, max_parallel, docker, allow_build_network, mode)
+    if max_agent_tasks is not None and (
+        isinstance(max_agent_tasks, bool)
+        or not isinstance(max_agent_tasks, int)
+        or max_agent_tasks < budget.PROFILES[canonical].max_agent_tasks
+    ):
+        raise ValidationError(
+            "max_agent_tasks must be an integer of at least "
+            f"{budget.PROFILES[canonical].max_agent_tasks} (the {canonical} budget)"
+        )
     try:
         check_live_paths(live_paths or ())
         check_live_paths(not_live_paths or (), option="--not-live")
@@ -1307,6 +1351,18 @@ def init_run(
             )
         except ValueError as exc:
             raise ValidationError(str(exc)) from None
+        segments: list[dict[str, Any]] = []
+        if canonical == "deep" and not tools_only and not allow_coarse:
+            segments = segments_mod.plan_segments(run_dir / TARGET_DIRNAME, exclude=not_live)
+            problem = segments_mod.check_ceiling(
+                segments,
+                budget.PROFILES[canonical].max_agent_tasks,
+                max_agent_tasks or segments_mod.DEFAULT_CEILING,
+            )
+            if problem:
+                raise ValidationError(problem)
+            if segments:
+                segments_mod.write_segments(run_dir, segments)
         errors = validate(manifest, shared_schema("target-manifest"), "$manifest")
         if errors:  # pragma: no cover - a bug in this module
             raise StateError(f"internal error: invalid target manifest: {errors[0]}")
@@ -1346,6 +1402,8 @@ def init_run(
                 **({"mode": mode} if tools_only else {}),
                 **({"live_paths": live} if live else {}),
                 **({"not_live_paths": not_live} if not_live else {}),
+                **({"max_agent_tasks_ceiling": max_agent_tasks} if max_agent_tasks else {}),
+                **({"allow_coarse": True} if allow_coarse else {}),
             },
             "budget": budget.initial_budget(canonical, poc=_sandbox_expected(docker, tools_only)),
             "phase": "deterministic",

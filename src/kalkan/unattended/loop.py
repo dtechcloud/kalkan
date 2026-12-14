@@ -31,9 +31,11 @@ skill prefix comes from the host: ``/kalkan`` for Claude Code, ``$kalkan`` for C
    gives a wait until the reset plus :data:`RESET_MARGIN`. A round with progress (a later
    phase, or more finished tasks or steps) starts the next round at once and resets the
    backoff. A round without progress waits 5, 10, 20, 40, 60, then 60 minutes.
-6. The loop sleeps in chunks of at most 5 minutes and logs every wake-up. It never sleeps past
-   ``--max-hours``. When the next round would start after that limit, it stops with exit
-   code 1 and says how to resume.
+6. The loop sleeps in chunks of at most 1 minute and checks the wall clock after each one, so a
+   Mac that slept past a reset time starts the round within a minute of its wake-up; on macOS
+   ``kalkan unattended`` also runs ``caffeinate`` (:func:`kalkan.unattended.commands.keep_awake`).
+   The loop logs every wake-up and never sleeps past ``--max-hours``. When the next round
+   would start after that limit, it stops with exit code 1 and says how to resume.
 7. ``--max-usd`` caps the cost of the run (the sum of ``total_cost_usd`` in ``usage.jsonl``,
    over every session). Before each round the loop stops (``max_usd``, exit code 1) when the
    cap is reached, or when the last round ended with the result ``error_max_budget_usd``.
@@ -80,6 +82,7 @@ from kalkan.run import usage as usage_mod
 from kalkan.unattended import auth as auth_mod
 from kalkan.unattended.hosts import Host
 from kalkan.unattended.limits import LimitInfo
+from kalkan.util.safe_io import atomic_write_json, read_text_bounded
 
 __all__ = [
     "BACKOFF_MINUTES",
@@ -127,8 +130,10 @@ DEFAULT_MAX_HOURS: Final = 24.0
 DEFAULT_ROUND_HOURS: Final = 6.0
 #: The loop wakes up this long after a reported reset time.
 RESET_MARGIN: Final = timedelta(minutes=2)
-#: The longest single sleep. The loop checks the wall clock after each one.
-SLEEP_CHUNK_SECONDS: Final = 300.0
+#: The longest single sleep. The loop checks the wall clock after each one. On macOS
+#: ``time.sleep`` counts a clock that stops while the Mac sleeps: a chunk of 300 s let a round
+#: start up to 5 minutes after a wake-up past the reset time, so the chunk is 60 s now.
+SLEEP_CHUNK_SECONDS: Final = 60.0
 #: Waits after rounds without progress and without a reset time. The last value repeats.
 BACKOFF_MINUTES: Final = (5, 10, 20, 40, 60)
 #: The loop starts no round when less time than this is left before ``--max-hours``.
@@ -159,6 +164,13 @@ MAX_USD_HELP: Final = (
     "as --max-budget-usd. Advised with an API key (Claude API, Microsoft Foundry, Bedrock, "
     "Vertex)"
 )
+
+
+def tokens_arg(text: str) -> int:
+    """Validate the between-round token threshold."""
+    if not text.isascii() or not text.isdecimal() or len(text) > 18 or int(text) < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer up to 18 digits")
+    return int(text)
 
 
 def usd_arg(text: str) -> float:
@@ -228,6 +240,8 @@ _VOLATILE_KEYS: Final = frozenset(
 REASON_DONE: Final = "done"
 REASON_INCOMPLETE: Final = "incomplete"
 REASON_MAX_HOURS: Final = "max_hours"
+#: The file in the run folder that keeps the ``--max-hours`` of the unattended runs of the run.
+SETTINGS_NAME: Final = "unattended.json"
 REASON_NO_RUN: Final = "no_run"
 #: The bound run is gone (its folder was removed or replaced). Another run that moves
 #: ``runs/LATEST`` never gives this reason.
@@ -955,11 +969,15 @@ class UnattendedOptions:
     target: str | None
     profile: str = DEFAULT_PROFILE
     max_hours: float = DEFAULT_MAX_HOURS
+    #: False when the operator gave no ``--max-hours``: ``devam`` then takes the value that the
+    #: run recorded (:data:`SETTINGS_NAME`) instead of the default.
+    max_hours_given: bool = True
     round_hours: float = DEFAULT_ROUND_HOURS
     command: str = DEFAULT_COMMAND
     run_id: str | None = None
     latest: bool = True
     max_usd: float | None = None
+    max_tokens: int | None = None
     lang: str = "en"
 
     def __post_init__(self) -> None:
@@ -973,6 +991,10 @@ class UnattendedOptions:
             value = getattr(self, name)
             if not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise KalkanError(f"{name} must be a positive number of hours")
+        if self.max_tokens is not None and (
+            type(self.max_tokens) is not int or self.max_tokens < 1
+        ):
+            raise KalkanError("max_tokens must be a positive integer")
         cap = self.max_usd
         if cap is not None and (
             isinstance(cap, bool)
@@ -1088,6 +1110,7 @@ class UnattendedLoop:
         self._limits: list[dict[str, Any]] = []
         self._started = clock()
         self._deadline = self._started
+        self._max_hours = options.max_hours
         self._auth = auth_mod.detect_auth(os.environ if environ is None else environ)
 
     # -- public ---------------------------------------------------------------------------
@@ -1131,11 +1154,16 @@ class UnattendedLoop:
                 )
         run_id = self._run_id
         assert run_id is not None  # _create and _bind_existing bind a run or stop
+        self._sync_hours(run_id)
         prompt = resume_prompt(run_id, self._host.skill)
         while True:
             remaining = (self._deadline - self._clock()).total_seconds()
             if remaining < MIN_ROUND_SECONDS:
                 return self._stop_max_hours(previous)
+            if options.max_tokens is not None:
+                stop = self._token_stop(run_id, previous)
+                if stop is not None:
+                    return stop
             budget_left: float | None = None
             if options.max_usd is not None:
                 spent, hit, unknown = self._spent_usd()
@@ -1188,6 +1216,10 @@ class UnattendedLoop:
                 continue
             if wake > self._deadline:
                 return self._stop_before_wait(wake, limit, previous)
+            if options.max_tokens is not None:
+                stop = self._token_stop(run_id, previous)
+                if stop is not None:
+                    return stop
             self._sleep_until(wake, why)
 
     # -- rounds ---------------------------------------------------------------------------
@@ -1294,10 +1326,14 @@ class UnattendedLoop:
                 else:
                     self._log.line(text)
                     if results is not None:
-                        parsed = usage_mod.parse_result(text)
+                        parsed = (
+                            usage_mod.parse_codex(text)
+                            if self._host.name == "codex"
+                            else usage_mod.parse_result(text)
+                        )
                         if parsed is not None:
                             results.append(parsed)
-                    if inits is not None and not inits:
+                    if self._host.name != "codex" and inits is not None and not inits:
                         init = usage_mod.parse_init(text)
                         if init is not None:
                             inits.append(init)
@@ -1347,11 +1383,13 @@ class UnattendedLoop:
             "finished_at": ids.format_ts(finished),
             "wall_seconds": round((finished - started).total_seconds()),
             "timed_out": timed_out,
-            "auth": self._auth.mode,
-            "auth_source": self._auth.source,
-            **(inits[0] if inits else {}),
-            **(results[-1] if results else {"result_event": False}),
         }
+        if self._host.name == "codex":
+            entry.update(usage_mod.codex_totals(results))
+        else:
+            entry.update(auth=self._auth.mode, auth_source=self._auth.source)
+            entry.update(inits[0] if inits else {})
+            entry.update(results[-1] if results else {"result_event": False})
         if budget_left is not None:
             entry["budget_usd"] = round(budget_left, 6)
         try:
@@ -1397,6 +1435,39 @@ class UnattendedLoop:
         self._log.note(f"run created: {created.run_id}. Every round names this run.")
         self._say(f"run {created.run_id} created")
         return None
+
+    def _sync_hours(self, run_id: str) -> None:
+        """Record the ``--max-hours`` of this session in the run, or take the recorded value.
+
+        ``devam`` without ``--max-hours`` used the default of 24 hours, also for a run that
+        started with ``--max-hours 336``: after a usage-limit reset past 24 hours the run
+        stopped with exit code 1. Now the value of the run (:data:`SETTINGS_NAME`) applies,
+        and a given ``--max-hours`` replaces it. The deadline counts from the start of this
+        session.
+        """
+        try:
+            path = ids.resolve_run(run_id, self._runs_dir) / SETTINGS_NAME
+        except (OSError, KalkanError):
+            return
+        if self.options.max_hours_given:
+            with contextlib.suppress(OSError, KalkanError):
+                atomic_write_json(path, {"max_hours": self._max_hours})
+            return
+        try:
+            data = json.loads(read_text_bounded(path, 4096))
+        except (OSError, KalkanError, ValueError):
+            return
+        value = data.get("max_hours") if isinstance(data, dict) else None
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+            and value > 0
+        ):
+            self._max_hours = float(value)
+            self._deadline = self._started + timedelta(hours=self._max_hours)
+            self._log.note(f"devam: --max-hours {_hours_text(self._max_hours)} of the run")
+            self._say(f"devam: the run's --max-hours {_hours_text(self._max_hours)} applies")
 
     def _bind_existing(self) -> UnattendedResult | None:
         """Bind to the run of ``devam``. Return a result when there is no run to resume."""
@@ -1541,6 +1612,26 @@ class UnattendedLoop:
         )
         return self._finish(EXIT_ERROR, REASON_MAX_USD, message, status)
 
+    def _token_stop(self, run_id: str, status: RunStatus | None) -> UnattendedResult | None:
+        cap = self.options.max_tokens
+        assert cap is not None
+        try:
+            folder = ids.resolve_run(run_id, self._runs_dir)
+            spent = usage_mod.recorded_tokens(folder, minimum_rounds=self._started_processes)
+        except (KalkanError, OSError):
+            spent = None
+        if self._unrecorded_rounds or spent is None:
+            why = "token usage is incomplete or unreadable"
+        elif spent >= cap:
+            why = f"recorded {spent} tokens"
+        else:
+            return None
+        message = (
+            f"stopped before another round: --max-tokens {cap}, {why}. "
+            f"Check usage before resuming: {self._resume_hint()} --max-tokens <N>"
+        )
+        return self._finish(EXIT_ERROR, "max_tokens", message, status)
+
     def _stop_max_usd(self, spent: float, status: RunStatus | None) -> UnattendedResult:
         cap = self.options.max_usd or 0.0
         message = (
@@ -1552,7 +1643,7 @@ class UnattendedLoop:
 
     def _stop_max_hours(self, status: RunStatus | None) -> UnattendedResult:
         message = (
-            f"stopped: --max-hours {_hours_text(self.options.max_hours)} passed after "
+            f"stopped: --max-hours {_hours_text(self._max_hours)} passed after "
             f"{self._rounds} rounds. The run is resumable. Resume with: "
         )
         return self._finish(EXIT_ERROR, REASON_MAX_HOURS, message + self._resume_hint(), status)
@@ -1622,7 +1713,12 @@ class UnattendedLoop:
         return (
             f"kalkan {__version__}, {what}, max {_hours_text(options.max_hours)} h, "
             f"{_hours_text(options.round_hours)} h per round, host {self._host.name}, "
-            f"login {self._auth.describe()}"
+            + (
+                "login via Codex CLI"
+                if self._host.name == "codex"
+                else f"login {self._auth.describe()}"
+            )
+            + (f", max {options.max_tokens} tokens between rounds" if options.max_tokens else "")
             + (f", max USD {options.max_usd:.2f}" if options.max_usd is not None else "")
             + f", cwd {self._cwd.as_posix()}, deadline {ids.format_ts(self._deadline)}"
         )

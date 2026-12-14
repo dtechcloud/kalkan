@@ -352,6 +352,8 @@ def test_plan_ledger_defers_what_the_budget_cannot_fund(ctx):
         "deferred": 2,
         "hunt_budget": 1,
         "level": "all",
+        "max_agent_tasks": 150,
+        "segments": 0,
     }
     ledger = load_ledger(ctx)
     assert validate_ledger_file(ctx.run_dir / "coverage-ledger.json") == []

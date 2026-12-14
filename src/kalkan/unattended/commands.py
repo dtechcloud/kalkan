@@ -40,9 +40,12 @@ that it created and passes its own message function and command name.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
+import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -169,9 +172,17 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--max-hours",
         type=_hours,
-        default=loop_mod.DEFAULT_MAX_HOURS,
+        default=None,
         metavar="N",
-        help=f"stop after N hours in total (default: {loop_mod.DEFAULT_MAX_HOURS:g})",
+        help=f"stop after N hours in total (default: {loop_mod.DEFAULT_MAX_HOURS:g}; devam: the "
+        "value of the run)",
+    )
+    parser.add_argument(
+        "--max-tokens",
+        type=loop_mod.tokens_arg,
+        metavar="N",
+        help="stop before the next agent round at N recorded tokens including cached input "
+        "across sessions. The current round can exceed N. Repeat on resume.",
     )
     parser.add_argument(
         "--max-usd",
@@ -419,7 +430,7 @@ def prepare(
     run_id: str | None = None,
     profile: str | None = None,
     latest: bool = True,
-    max_hours: float = loop_mod.DEFAULT_MAX_HOURS,
+    max_hours: float | None = None,
     round_hours: float = loop_mod.DEFAULT_ROUND_HOURS,
     host_name: str = "claude",
     log_dir: Path | None = None,
@@ -427,6 +438,7 @@ def prepare(
     command: str | None = None,
     plugin: bool | None = None,
     max_usd: float | None = None,
+    max_tokens: int | None = None,
     lang: str = "en",
     accept_codex_risk: bool = False,
 ) -> Launch:
@@ -453,12 +465,14 @@ def prepare(
     options = loop_mod.UnattendedOptions(
         target=normalized,
         profile=profile or loop_mod.DEFAULT_PROFILE,
-        max_hours=max_hours,
+        max_hours=loop_mod.DEFAULT_MAX_HOURS if max_hours is None else max_hours,
+        max_hours_given=max_hours is not None,
         round_hours=round_hours,
         command=command,
         run_id=run_id,
         latest=latest,
         max_usd=max_usd,
+        max_tokens=max_tokens,
         lang=lang,
     )
     runs_dir = _runs_root()
@@ -518,6 +532,9 @@ def start(
     with loop_mod.RunLog(launch.log_path).open() as log:
         tell(f"log: {launch.log_path.as_posix()}")
         unattended = _build_loop(options, host, launch.workdir, log, launch.runs_dir, say=say)
+        awake = keep_awake(tell)
+        if awake is not None:
+            log.note(f"caffeinate {awake.pid} keeps the Mac awake while kalkan runs")
         try:
             return unattended.run()
         except KeyboardInterrupt:
@@ -531,6 +548,45 @@ def start(
             else:
                 tell(f"interrupted. The run is resumable. Resume with: {hint}")
             return None
+        finally:
+            if awake is not None:
+                with contextlib.suppress(OSError):
+                    awake.terminate()
+
+
+#: The macOS tool that keeps the Mac awake (an absolute path: never a program from PATH).
+CAFFEINATE: Final = Path("/usr/bin/caffeinate")
+#: Set to 1 to start no ``caffeinate`` (tests, or an operator who manages sleep).
+NO_CAFFEINATE_ENV: Final = "KALKAN_NO_CAFFEINATE"
+
+
+def keep_awake(say: Callable[[str], None]) -> subprocess.Popen[bytes] | None:
+    """On macOS, start ``caffeinate -i -s -w <pid>`` and return it, else None.
+
+    A sleeping Mac stops the unattended loop: the reset time of a usage limit passes, and no
+    round starts until the Mac wakes. ``-i`` stops idle sleep, ``-s`` system sleep on AC power,
+    and ``-w`` ends caffeinate with this process. On battery with the lid closed, macOS still
+    sleeps; after the wake-up the loop starts the round within one minute (the wall clock
+    decides, :data:`kalkan.unattended.loop.SLEEP_CHUNK_SECONDS`).
+    """
+    if sys.platform != "darwin" or os.environ.get(NO_CAFFEINATE_ENV) == "1":
+        return None
+    if not CAFFEINATE.is_file():
+        return None
+    try:
+        process = subprocess.Popen(
+            [str(CAFFEINATE), "-i", "-s", "-w", str(os.getpid())],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return None
+    say(
+        "macOS: caffeinate keeps the Mac awake while kalkan runs (on battery with the lid "
+        "closed, macOS still sleeps; the next round then starts within a minute of the wake-up)"
+    )
+    return process
 
 
 def _cmd_unattended(args: argparse.Namespace) -> int:
@@ -557,6 +613,7 @@ def _cmd_unattended(args: argparse.Namespace) -> int:
         command=command,
         plugin=plugin,
         max_usd=args.max_usd,
+        max_tokens=args.max_tokens,
         lang=args.lang or "en",
         accept_codex_risk=args.accept_codex_risk,
     )
@@ -611,6 +668,7 @@ def _dry_run(args: argparse.Namespace, launch: Launch) -> int:
                 "max_hours": options.max_hours,
                 "round_hours": options.round_hours,
                 "max_usd": options.max_usd,
+                "max_tokens": options.max_tokens,
                 "run_id": run_id,
                 "init_argv": init_argv,
                 "init_command_line": init_line,
@@ -630,7 +688,8 @@ def _dry_run(args: argparse.Namespace, launch: Launch) -> int:
         *(f"{item['when']}: {item['command_line']}" for item in rounds),
         f"status after each round: {loop_mod.format_command(status_argv)}",
         f"limits: {options.max_hours:g} hours in total, {options.round_hours:g} hours per round"
-        + (f", USD {options.max_usd:.2f} in total" if options.max_usd is not None else ""),
+        + (f", USD {options.max_usd:.2f} in total" if options.max_usd is not None else "")
+        + (f", {options.max_tokens} tokens between rounds" if options.max_tokens else ""),
     ]
     _write_stdout("\n".join(lines) + "\n")
     return EXIT_OK

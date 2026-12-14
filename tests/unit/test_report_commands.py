@@ -239,6 +239,10 @@ def test_summary_document(runs):
         "open": 1,
         "by_status": {"candidate": 2, "covered": 1, "deferred": 1, "not_applicable": 1},
         "closed_by_siblings": 0,
+        "plan_level": None,
+        "segments": 0,
+        "ceiling_deferred": 0,
+        "budget_scaled_from": None,
     }
     assert summary["partial"] is True
     assert summary["partial_reasons"] == [

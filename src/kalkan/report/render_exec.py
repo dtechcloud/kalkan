@@ -63,6 +63,7 @@ from kalkan.report.model import (
     fmt_ts,
     localized,
     location_of,
+    scope_text,
 )
 from kalkan.report.render_html import (
     SCRIPT,
@@ -767,6 +768,7 @@ def _header(page: _Exec) -> None:
         ("meta_target", _path_code(model.target_source)),
         ("meta_git_ref", _code(model.git_ref or "")),
         ("meta_profile", h(i18n.profile_label(lang, model.profile))),
+        ("meta_scope", h(scope_text(model, lang))),
         ("meta_created", h(fmt_ts(model.created_at))),
         ("meta_generated", h(fmt_ts(model.generated_at))),
     ]
@@ -1172,6 +1174,8 @@ def _coverage(page: _Exec) -> None:
     facts: list[tuple[str, str]] = [
         ("meta_profile", h(i18n.profile_label(lang, model.profile)) or "—"),
     ]
+    if model.plan_level:
+        facts.append(("meta_scope", h(scope_text(model, lang))))
     if model.budget:
         used, maximum = model.budget["used"], model.budget["max"]
         facts.append(
@@ -1248,6 +1252,15 @@ def _run_fact(page: _Exec) -> str:
     usage = model.usage
     if not usage:
         return page.ui("exec_run_no_cost", type=model.run_type(), elapsed=elapsed)
+    if usage.get("cost_usd") is None or "codex" in usage.get("hosts", []):
+        return page.ui(
+            "exec_run_tokens",
+            type=model.run_type(),
+            elapsed=elapsed,
+            tokens=sum(usage.get("tokens", {}).values()),
+            rounds=usage["rounds"],
+            measured=usage.get("rounds_with_tokens", 0),
+        )
     cost = f"{usage.get('cost_usd', 0):.2f}"
     if page.lang == "tr":
         cost = cost.replace(".", ",")
@@ -1311,6 +1324,8 @@ def _gap_lines(page: _Exec) -> list[str]:
             lines.append(page.ui("exec_gap_packages", engine=gap.engine, n=gap.package_count))
     if model.long_paths:
         lines.append(page.ui("exec_gap_long_paths", n=model.long_paths["count"]))
+    if model.history_gap:
+        lines.append(page.ui("exec_gap_history"))
     return lines
 
 

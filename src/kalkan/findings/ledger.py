@@ -68,6 +68,8 @@ __all__ = [
     "ATTEMPT_FIELDS",
     "ATTEMPT_STATUSES",
     "LIMITS",
+    "STORE_LIMITS",
+    "UPSTREAM_LIMITS",
     "PATH_FORBIDDEN_CHARACTER",
     "PRIOR_STATUSES",
     "REF_FIELDS",
@@ -108,7 +110,16 @@ class LedgerLimits:
     validation_errors: int = 100
 
 
+#: The bounds of the upstream validator (the defaults of every function here).
 LIMITS: Final = LedgerLimits()
+UPSTREAM_LIMITS: Final = LIMITS
+#: The bounds of the run ledger that kalkan writes (kalkan.run.ledger_store, the hunt handler,
+#: ``kalkan ledger validate``). A segmented ``deep`` run (kalkan.run.segments) plans thousands
+#: of units: one measured plan held 5,573 units, 8.9 MB and about 38 JSON values per unit before
+#: the hunt results. The byte, unit and value bounds are thus higher; the others stay.
+STORE_LIMITS: Final = LedgerLimits(
+    input_bytes=64 * 1024 * 1024, units=20000, preflight_values=2_000_000
+)
 MAX_TEXT_LENGTH: Final = 4096
 MAX_REF_LENGTH: Final = 1024
 MAX_COVERAGE_ID_LENGTH: Final = 65536
@@ -290,16 +301,15 @@ def _match_end(pattern: re.Pattern[str], contents: str, index: int) -> int:
     return index if match is None else match.end()
 
 
-def preflight_json_text(contents: str) -> None:
+def preflight_json_text(contents: str, limits: LedgerLimits = LIMITS) -> None:
     """Check the structure and the size of JSON text before ``json.loads`` runs (port of
     ``preflightJsonText``).
 
     Raises :class:`~kalkan.schema.validator.JsonStructureError` (message ``input ...``) for
     malformed or truncated structure, nesting deeper than 64, more than 10000 top-level units,
     more than 1000 items in a nested array, more than 1000 fields in an object, or more than
-    500000 values in total.
+    500000 values in total (``limits`` replaces these bounds).
     """
-    limits = LIMITS
     containers: list[_Container] = []
     root_done = False
     total_values = 0
@@ -415,11 +425,11 @@ def _render_location(location: _Location) -> str:
     return location + "".join(reversed(parts))
 
 
-def preflight_document(root: object) -> list[str]:
+def preflight_document(root: object, limits: LedgerLimits = LIMITS) -> list[str]:
     """Return one error when a parsed ledger nests 64 or more levels, has an array over its
     limit (10000 units at the top, 1000 below), an object with over 1000 fields, or over 500000
-    values in total (port of ``preflightDocument``). The traversal is iterative."""
-    limits = LIMITS
+    values in total (port of ``preflightDocument``; ``limits`` replaces these bounds). The
+    traversal is iterative."""
     errors = ErrorList(limits.validation_errors)
     stack: list[tuple[object, int, _Location]] = [(root, 0, "$")]
     visited = 0
@@ -895,17 +905,17 @@ def _collect_unit_errors(unit: object, index: int) -> list[str]:
 # Documents and files
 
 
-def validate_ledger(ledger: object) -> list[str]:
+def validate_ledger(ledger: object, limits: LedgerLimits = LIMITS) -> list[str]:
     """Return the errors of a parsed coverage ledger; an empty list means valid (port of
-    ``validateDocument``)."""
-    errors = ErrorList(LIMITS.validation_errors)
+    ``validateDocument``; ``limits`` replaces the upstream bounds)."""
+    errors = ErrorList(limits.validation_errors)
     if not isinstance(ledger, list):
         errors.push("$: expected a top-level array")
         return list(errors)
-    if len(ledger) > LIMITS.units:
-        errors.push(f"$: exceeds {LIMITS.units} coverage units")
+    if len(ledger) > limits.units:
+        errors.push(f"$: exceeds {limits.units} coverage units")
         return list(errors)
-    errors.push(*preflight_document(ledger))
+    errors.push(*preflight_document(ledger, limits))
     if errors:
         return list(errors)
 
@@ -945,7 +955,7 @@ def validate_ledger(ledger: object) -> list[str]:
     return list(errors)
 
 
-def validate_ledger_file(path: str | os.PathLike[str]) -> list[str]:
+def validate_ledger_file(path: str | os.PathLike[str], limits: LedgerLimits = LIMITS) -> list[str]:
     """Read, check and validate a coverage ledger file; an empty list means valid.
 
     Every failure becomes a message, in the upstream wording:
@@ -959,11 +969,11 @@ def validate_ledger_file(path: str | os.PathLike[str]) -> list[str]:
     Messages never contain the path or raw control characters.
     """
     try:
-        contents = read_text_bounded(path, LIMITS.input_bytes)
+        contents = read_text_bounded(path, limits.input_bytes)
     except UnsafeInputError as exc:
         return [f"Failed to read coverage ledger: {escape_unsafe_diagnostic_characters(exc)}"]
     try:
-        preflight_json_text(contents)
+        preflight_json_text(contents, limits)
     except JsonStructureError as exc:
         return [f"Failed to parse coverage ledger: {exc}"]
     try:
@@ -971,6 +981,6 @@ def validate_ledger_file(path: str | os.PathLike[str]) -> list[str]:
     except JsonStructureError:
         return ["Failed to parse coverage ledger: invalid JSON syntax"]
     try:
-        return validate_ledger(ledger)
+        return validate_ledger(ledger, limits)
     except Exception:  # upstream reports a generic message, never a trace
         return ["Failed to validate coverage ledger: unexpected validation error"]

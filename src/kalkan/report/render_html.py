@@ -35,6 +35,7 @@ from kalkan.report.model import (
     localized,
     location_of,
     manifest_reason_key,
+    scope_text,
 )
 from kalkan.report.sbom import text_values
 from kalkan.report.theme import COMPONENTS, FONT_FACES, PRINT_TOKENS, TOKENS
@@ -469,6 +470,7 @@ def _header(page: _Page, model: ReportModel) -> None:
         ("meta_target_kind", h(kind)),
         ("meta_git_ref", _code(model.git_ref or "")),
         ("meta_profile", h(i18n.profile_label(lang, model.profile))),
+        ("meta_scope", h(scope_text(model, lang))),
         ("meta_lang", h(model.run_lang)),
         ("meta_created", h(fmt_ts(model.created_at))),
         ("meta_updated", h(fmt_ts(model.updated_at))),
@@ -842,6 +844,8 @@ def _gaps(page: _Page, model: ReportModel) -> None:
                 page.add(f'<p class="note">{more}</p>')
             if fix:
                 page.add(f"<p>{page.tr(fix)}</p>")
+    if model.history_gap:
+        page.add(f"<p>{page.tr('gaps_history', reason=model.history_gap)}</p>")
     if model.long_paths:
         info = model.long_paths
         parts = [page.tr("gaps_long_paths", n=info["count"], limit=info["limit"])]

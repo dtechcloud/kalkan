@@ -46,6 +46,7 @@ from kalkan.run.inputs import recon_input, translate_input
 from kalkan.run.plan import hunt_idle
 from kalkan.run.recon_merge import RECON_KINDS
 from kalkan.run.runfiles import FINDINGS_NAME, read_json, run_compose_files, run_tech
+from kalkan.run.segments import load_segments
 from kalkan.run.state import (
     MODE_TOOLS_ONLY,
     PHASES,
@@ -182,7 +183,11 @@ def _enter_recon(ctx: RunContext) -> dict[str, dict[str, Any]]:
             dedupe_key=f"recon:{kind}",
             meta={"kind": kind},
         )
-    return {"recon:merge": _pending()}
+    steps = {"recon:merge": _pending()}
+    if load_segments(ctx.run_dir):
+        # A segmented deep run (kalkan.run.segments): scoped surfaces recon, then a new merge.
+        steps |= {"recon:segments": _pending(), "recon:final": _pending()}
+    return steps
 
 
 def _enter_validate(ctx: RunContext) -> dict[str, dict[str, Any]]:

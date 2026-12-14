@@ -29,9 +29,11 @@ from typing import Any
 
 from kalkan.errors import UnsafeInputError, ValidationError
 from kalkan.run import budget, queue
+from kalkan.run import segments as segments_mod
 from kalkan.run.clean import refuse_cleaned
 from kalkan.run.ids import resolve_run
 from kalkan.run.init import MANIFEST_NAME, init_run
+from kalkan.run.segments import DEFAULT_CEILING, load_segments
 from kalkan.run.state import (
     DOCKER_MODES,
     LANGUAGES,
@@ -190,6 +192,18 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "later command (parallel audits, scripts)",
     )
     init.add_argument(
+        "--max-agent-tasks",
+        type=_positive_int,
+        default=None,
+        metavar="N",
+        help=segments_mod.MAX_TASKS_HELP,
+    )
+    init.add_argument(
+        "--allow-coarse",
+        action="store_true",
+        help=segments_mod.COARSE_HELP,
+    )
+    init.add_argument(
         "--tools-only",
         action="store_true",
         help="a run without agents: the deterministic scanners, SCA, merge and the report; "
@@ -293,6 +307,15 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     _add_json_option(setter)
     setter.set_defaults(func=_cmd_run_set)
 
+    history = run_sub.add_parser("history", help="List saved report summaries, newest first.")
+    history.add_argument("--filter", default="", help="case-insensitive substring of the run ID")
+    history.add_argument("--limit", type=_positive_int, help="stop after N reports")
+    history.add_argument("--lang", choices=("en", "tr"), default="en", help="HTML language")
+    output = history.add_mutually_exclusive_group()
+    output.add_argument("--html", action="store_true", help="print a standalone HTML dashboard")
+    output.add_argument("--json", action="store_true", help="print structured history")
+    history.set_defaults(func=_cmd_run_history)
+
     compare = run_sub.add_parser(
         "compare",
         help="Compare the findings, time and cost of two or more runs.",
@@ -303,7 +326,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
             "repeated audits of the same commit (stability) or two profiles side by side."
         ),
     )
-    compare.add_argument("runs", nargs="+", metavar="RUN_ID", help="two or more run IDs")
+    compare.add_argument("runs", nargs="+", metavar="RUN_ID", help="distinct run IDs, oldest first")
     _add_json_option(compare)
     compare.set_defaults(func=_cmd_run_compare)
 
@@ -538,6 +561,34 @@ def _print_status(summary: dict[str, Any]) -> None:
 # run commands
 
 
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not an integer: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
+def segments_notice(count: int, options: dict[str, Any]) -> str:
+    """Return the line that tells the operator about a segmented deep run (before any agent)."""
+    ceiling = options.get("max_agent_tasks_ceiling") or DEFAULT_CEILING
+    return (
+        f"Deep audit of a large target: {count} segments. kalkan maps each segment with its own "
+        f"recon task and raises the budget at the plan step as far as the file level needs, at "
+        f"most {ceiling} agent tasks (--max-agent-tasks). Expect thousands of agent tasks."
+    )
+
+
+def history_notice(manifest: dict[str, Any]) -> str | None:
+    """Return the warning line of a history copy that failed (for example a git worktree)."""
+    history = manifest.get("history")
+    if not isinstance(history, dict) or history.get("status") != "failed":
+        return None
+    return f"Warning: the git history is not scanned: {history.get('detail')}"
+
+
 def _read_manifest(ctx: RunContext) -> dict[str, Any]:
     try:
         data = json.loads(read_text_bounded(ctx.run_dir / MANIFEST_NAME))
@@ -559,8 +610,11 @@ def _cmd_run_init(args: argparse.Namespace) -> int:
         mode=MODE_TOOLS_ONLY if getattr(args, "tools_only", False) else MODE_AGENTS,
         live_paths=args.live,
         not_live_paths=args.not_live,
+        max_agent_tasks=args.max_agent_tasks,
+        allow_coarse=args.allow_coarse,
     )
     manifest = _read_manifest(ctx)
+    segment_count = len(load_segments(ctx.run_dir))
     excluded = {
         item["class"]: item["count"] for item in manifest.get("excluded", []) if item.get("count")
     }
@@ -576,6 +630,8 @@ def _cmd_run_init(args: argparse.Namespace) -> int:
         "excluded": excluded,
         "neutralized": manifest.get("neutralized_count", 0),
         "latest": args.latest,
+        "segments": segment_count,
+        "history": manifest.get("history"),
     }
     if args.ref is not None:
         output["requested_ref"] = args.ref
@@ -601,6 +657,11 @@ def _cmd_run_init(args: argparse.Namespace) -> int:
     print("Tech: " + (", ".join(output["tech"]) or "none detected"))
     if run_mode(ctx.state) == MODE_TOOLS_ONLY:
         print("Mode: tools-only (the agent phases are skipped; no agent task runs).")
+    if segment_count:
+        print(segments_notice(segment_count, ctx.options))
+    notice = history_notice(manifest)
+    if notice:
+        print(notice)
     print(f"Phase: {ctx.phase}. Next: kalkan run next --run {ctx.run_id}")
     return EXIT_OK
 
@@ -759,10 +820,26 @@ def _cmd_run_set(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_run_history(args: argparse.Namespace) -> int:
+    from kalkan.report.history import format_history, history  # noqa: PLC0415
+    from kalkan.run.ids import runs_root  # noqa: PLC0415
+
+    data = history(runs_root(), query=args.filter, limit=args.limit)
+    if args.html:
+        from kalkan.report.dashboard import render_dashboard  # noqa: PLC0415
+
+        print(render_dashboard(data, args.lang))
+    elif args.json:
+        _print_json(data)
+    else:
+        print(format_history(data))
+    return EXIT_OK
+
+
 def _cmd_run_compare(args: argparse.Namespace) -> int:
     from kalkan.report.compare import compare_runs, format_comparison  # noqa: PLC0415
 
-    if len(set(args.runs)) < 2:
+    if len(set(args.runs)) < 2 or len(set(args.runs)) != len(args.runs):
         raise ValidationError("run compare needs two or more different run IDs")
     result = compare_runs([resolve_run(run_id) for run_id in args.runs])
     if args.json:

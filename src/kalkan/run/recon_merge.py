@@ -5,7 +5,9 @@ It reads the results of the done recon tasks and writes:
 
 - ``recon/architecture.md``: the four summaries under headings, then a surface table; about
   1,500 words at most (each summary is cut to 275 words, the table to 60 rows);
-- ``recon/surfaces.json``: ``{schema_version, surfaces, id_map}``; surfaces without duplicates
+- ``recon/surfaces.json``: ``{schema_version, surfaces, id_map}``; the surfaces of every done
+  recon task (the four kinds, then the scoped segment tasks of a segmented ``deep`` run in task
+  order), without duplicates
   by (kind, file, line, name), renumbered ``S001``, ``S002``, ...; ``id_map`` maps
   ``<task-id>:<original id>`` to the new ID; a surface with an unsafe file path is dropped;
 - ``recon/classes.json``: ``{classes, from_recon, from_candidates}``: the union of
@@ -87,20 +89,30 @@ def _surface(raw: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def merge_recon(ctx: RunContext) -> dict[str, Any]:
-    """Write the three recon files and return ``{results, surfaces, dropped, classes}``."""
+    """Write the three recon files and return ``{results, surfaces, dropped, classes}``.
+
+    The architecture summary uses the first result of each kind from a task without a segment;
+    the surfaces and classes come from every done recon task.
+    """
     results: dict[str, tuple[str, dict[str, Any]]] = {}
-    for task_id, _ in tasks_of_type(ctx.state, "recon", statuses=("done",)):
+    scoped: list[tuple[str, str, dict[str, Any]]] = []
+    for task_id, task in tasks_of_type(ctx.state, "recon", statuses=("done",)):
         result = read_task_json(ctx, task_id, "result.json")
-        if isinstance(result, dict) and result.get("kind") in RECON_KINDS:
-            results.setdefault(result["kind"], (task_id, result))
+        if not isinstance(result, dict) or result.get("kind") not in RECON_KINDS:
+            continue
+        if (task.get("meta") or {}).get("segment") is not None or result["kind"] in results:
+            scoped.append((result["kind"], task_id, result))
+        else:
+            results[result["kind"]] = (task_id, result)
     ordered = [(kind, *results[kind]) for kind in RECON_KINDS if kind in results]
 
     surfaces: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
     keys: dict[tuple[Any, ...], str] = {}
     id_map: dict[str, str] = {}
     dropped = 0
     recon_classes: list[str] = []
-    for _, task_id, result in ordered:
+    for _, task_id, result in [*ordered, *scoped]:
         for raw in result.get("surfaces", []):
             if not isinstance(raw, dict):
                 continue
@@ -112,13 +124,13 @@ def merge_recon(ctx: RunContext) -> dict[str, Any]:
             key = (surface["kind"], surface["file"], surface["line"], surface["name"])
             if key in keys:
                 id_map[original] = keys[key]
-                existing = next(item for item in surfaces if item["id"] == keys[key])
-                existing["sources"].append(original)
+                by_id[keys[key]]["sources"].append(original)
                 continue
             new_id = f"S{len(surfaces) + 1:03d}"
             keys[key] = new_id
             id_map[original] = new_id
             surfaces.append({"id": new_id, **surface, "sources": [original]})
+            by_id[new_id] = surfaces[-1]
         for slug in result.get("classes_of_interest", []):
             if isinstance(slug, str) and get_class(slug) and slug not in recon_classes:
                 recon_classes.append(slug)
@@ -154,7 +166,7 @@ def merge_recon(ctx: RunContext) -> dict[str, Any]:
     )
     write_text(ctx.run_dir / ARCHITECTURE_NAME, _architecture(ordered, surfaces))
     return {
-        "results": len(ordered),
+        "results": len(ordered) + len(scoped),
         "surfaces": len(surfaces),
         "dropped": dropped,
         "classes": len(classes),

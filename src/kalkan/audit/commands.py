@@ -57,7 +57,10 @@ from kalkan.audit import preflight
 from kalkan.audit import summary as summary_mod
 from kalkan.errors import KalkanError
 from kalkan.run import ids
+from kalkan.run import segments as segments_mod
+from kalkan.run.commands import _positive_int, _read_manifest, history_notice, segments_notice
 from kalkan.run.init import init_run
+from kalkan.run.segments import load_segments
 from kalkan.run.state import MODE_AGENTS, MODE_TOOLS_ONLY, RunContext, load_context, run_mode
 from kalkan.tools.doctor import DoctorReport
 from kalkan.unattended import commands as unattended
@@ -155,6 +158,18 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "version on request)",
     )
     parser.add_argument(
+        "--max-agent-tasks",
+        type=_positive_int,
+        default=None,
+        metavar="N",
+        help="new run only: " + segments_mod.MAX_TASKS_HELP,
+    )
+    parser.add_argument(
+        "--allow-coarse",
+        action="store_true",
+        help="new run only: " + segments_mod.COARSE_HELP,
+    )
+    parser.add_argument(
         "--allow-build-network",
         action="store_true",
         help="new run only: let the app-level PoC sandbox build and pull the images of the "
@@ -179,10 +194,17 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--max-hours",
         type=_hours,
-        default=loop_mod.DEFAULT_MAX_HOURS,
+        default=None,
         metavar="N",
-        help=f"agent mode: stop after N hours in total (default: {loop_mod.DEFAULT_MAX_HOURS:g}); "
-        "resume with devam",
+        help=f"agent mode: stop after N hours in total (default: {loop_mod.DEFAULT_MAX_HOURS:g}; "
+        "devam: the value of the run); resume with devam",
+    )
+    parser.add_argument(
+        "--max-tokens",
+        type=loop_mod.tokens_arg,
+        metavar="N",
+        help="stop before the next agent round at N recorded tokens including cached input "
+        "across sessions. The current round can exceed N. Repeat on resume.",
     )
     parser.add_argument(
         "--max-usd",
@@ -360,9 +382,17 @@ def _cmd_audit(args: argparse.Namespace) -> int:
             live_paths=args.live,
             not_live_paths=args.not_live,
             allow_build_network=args.allow_build_network,
+            max_agent_tasks=args.max_agent_tasks,
+            allow_coarse=args.allow_coarse,
         )
         outcome.run = ctx
         _say(f"run {ctx.run_id} created: {ctx.run_dir.absolute().as_posix()}")
+        segment_count = len(load_segments(ctx.run_dir))
+        if segment_count:
+            _say(segments_notice(segment_count, ctx.options))
+        notice = history_notice(_read_manifest(ctx))
+        if notice:
+            _say(notice)
         if args.no_latest:
             _say("runs/LATEST is unchanged: resume this run only with its ID")
     else:
@@ -549,6 +579,7 @@ def _agents_result(
         command=command,
         plugin=plugin,
         max_usd=args.max_usd,
+        max_tokens=args.max_tokens,
     )
     _say("agents: Claude Code rounds start now; they wait through usage-limit resets")
     with drive.RunWatcher(ctx.run_dir, _say):

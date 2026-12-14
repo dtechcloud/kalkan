@@ -21,11 +21,20 @@ Unit levels (:data:`LEVELS`, fine to coarse):
 
 ``standard`` and ``deep`` start at ``surface``, ``fast`` at ``subsystem``. The planner takes the
 first level from the start whose hunt batches fit :func:`kalkan.run.budget.hunt_wave_cap`; at
-the coarsest level the units that do not fit become ``deferred``. Classes of a surface: the run
-classes (``recon/classes.json``) that fit the surface kind (:data:`KIND_CLASSES`), plus the
-classes of deterministic candidates in the surface's file. ``vulnerable-dependency``,
-``malicious-dependency`` and ``code-quality`` never become units (SCA and the report cover
-them).
+the coarsest level the units that do not fit become ``deferred``. ``deep`` never falls to
+``folder`` or ``all`` (unless ``options.allow_coarse``): when no level fits the profile budget,
+or when only the ``subsystem`` level fits it, the planner scales the budget
+(:func:`kalkan.run.budget.scaled_max_tasks`) so that the ``file`` level, else the ``subsystem``
+level, fits, up to the ceiling ``options.max_agent_tasks_ceiling``
+(default :data:`kalkan.run.segments.DEFAULT_CEILING`). Units beyond the ceiling become
+``deferred`` (:data:`REASON_CEILING`) and the report stays partial. Before, a large ``deep``
+target fell to the ``folder`` level without a clear signal (one measured repository: 43 hunt
+tasks for about 2,600 code files, while 20 hand-made parts of it took 1,208).
+
+Classes of a surface: the run classes (``recon/classes.json``) that fit the surface kind
+(:data:`KIND_CLASSES`), plus the classes of deterministic candidates in the surface's file.
+``vulnerable-dependency``, ``malicious-dependency`` and ``code-quality`` never become units
+(SCA and the report cover them).
 
 Priority: ``auth: none`` first, then units with deterministic hints, then the class weight
 (:data:`CLASS_WEIGHT`), then ``coverage_id``. A hunt batch holds at most
@@ -47,8 +56,10 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import Any, Final
 
+from kalkan.findings.ledger import STORE_LIMITS
 from kalkan.findings.taxonomy import DEPENDENCY_CLASSES, get_class
 from kalkan.run import budget, knowledge
+from kalkan.run import segments as segments_mod
 from kalkan.run.cleaning import clean_text, dedupe_key, safe_paths, unique
 from kalkan.run.inputs import critic_input, hunt_input
 from kalkan.run.ledger_store import (
@@ -225,6 +236,12 @@ REASON_WAVES: Final = "hunt_waves_exhausted"
 REASON_CRITIC_BUDGET: Final = "critic_budget_exhausted"
 REASON_CRITIC_FAILED: Final = "critic_failed"
 REASON_NO_HUNT: Final = "hunt_not_started"
+REASON_CEILING: Final = "deep_budget_ceiling_reached"
+#: Levels that a ``deep`` plan scales the budget for, in this order.
+DEEP_LEVELS: Final = ("file", "subsystem")
+#: A scaled ``deep`` level with more units than this does not fit: the ledger must stay within
+#: the store bounds (kalkan.findings.ledger.STORE_LIMITS) after the critic adds units.
+MAX_PLAN_UNITS: Final = STORE_LIMITS.units * 3 // 5
 _HINT_SEVERITIES: Final = frozenset({"critical", "high", "medium", "low"})
 _UNKNOWN_SUBSYSTEM: Final = "unknown subsystem"
 #: Weakest first: a unit takes the weakest auth of its surfaces.
@@ -469,7 +486,23 @@ def _usable_surfaces(ctx: RunContext) -> list[dict[str, Any]]:
 
 def choose_units(ctx: RunContext) -> tuple[str, list[dict[str, Any]]]:
     """Return ``(level, units)``: the finest level from the profile's start whose hunt batches
-    fit :func:`kalkan.run.budget.hunt_wave_cap`, else the coarsest level."""
+    fit :func:`kalkan.run.budget.hunt_wave_cap`, else the coarsest level (``deep``: the level of
+    :func:`plan_choice`)."""
+    level, units, _ = plan_choice(ctx)
+    return level, units
+
+
+def ceiling_of(ctx: RunContext) -> int:
+    """Return the ceiling of a scaled ``deep`` budget (module docstring)."""
+    value = ctx.options.get("max_agent_tasks_ceiling")
+    return value if isinstance(value, int) and value > 0 else segments_mod.DEFAULT_CEILING
+
+
+def plan_choice(
+    ctx: RunContext,
+) -> tuple[str, list[dict[str, Any]], tuple[int, int] | None]:
+    """Return ``(level, units, scale)``. ``scale`` is ``(max_agent_tasks, critic tasks)`` when a
+    ``deep`` plan needs a larger budget (module docstring), else None."""
     surfaces = _usable_surfaces(ctx)
     run_classes = load_classes(ctx)
     hints = _hint_index(load_candidates(ctx))
@@ -478,13 +511,30 @@ def choose_units(ctx: RunContext) -> tuple[str, list[dict[str, Any]]]:
     cap = budget.hunt_wave_cap(ctx.state)
     size = budget.batch_size(ctx.state)
     levels = LEVELS[LEVELS.index(START_LEVEL.get(profile, "surface")) :]
+    coarse_allowed = profile != "deep" or bool(ctx.options.get("allow_coarse"))
+    if not coarse_allowed:
+        # deep: the file level is the measured depth of a deep audit; when it does not fit the
+        # profile budget, the budget is scaled below (subsystem only beyond the ceiling).
+        levels = levels[: levels.index(DEEP_LEVELS[0]) + 1]
     units: list[dict[str, Any]] = []
     for level in levels:
         units = _units_at(level, profile, surfaces, run_classes, hints, groups)
         batches, _ = form_batches(order_units(units), size)
         if len(batches) <= cap:
-            return level, units
-    return levels[-1], units
+            return level, units, None
+    if coarse_allowed:
+        return levels[-1], units, None
+    segments = segments_mod.load_segments(ctx.run_dir)
+    ceiling = ceiling_of(ctx)
+    for level in DEEP_LEVELS:
+        units = _units_at(level, profile, surfaces, run_classes, hints, groups)
+        batches, _ = form_batches(order_units(units), size)
+        critics = hunt_waves(ctx.state) * len(segments_mod.critic_chunks(units, segments))
+        need = budget.scaled_max_tasks(ctx.state, len(batches), critics, ceiling)
+        if need is not None and len(units) <= MAX_PLAN_UNITS:
+            return level, units, (need, critics)
+    critics = hunt_waves(ctx.state) * len(segments_mod.critic_chunks(units, segments))
+    return DEEP_LEVELS[-1], units, (max(ceiling, ctx.state["budget"]["max_agent_tasks"]), critics)
 
 
 def build_units(ctx: RunContext, level: str | None = None) -> list[dict[str, Any]]:
@@ -551,22 +601,39 @@ def form_batches(
 def plan_ledger(ctx: RunContext) -> dict[str, Any]:
     """Build ``coverage-ledger.json`` (step ``plan:ledger``); return counts."""
     ctx.reload()
-    level, chosen = choose_units(ctx)
+    level, chosen, scale = plan_choice(ctx)
+    if scale is not None:
+        with transaction(ctx) as tx:
+            before = tx.state["budget"]["max_agent_tasks"]
+            budget.scale_budget(tx.state, *scale)
+            tx.event(
+                "budget_scaled",
+                level=level,
+                max_agent_tasks=tx.state["budget"]["max_agent_tasks"],
+                previous=before,
+                reserve_critic=tx.state["budget"]["reserve_critic"],
+            )
+        ctx.reload()
     units = order_units(chosen)
     cap = budget.hunt_wave_cap(ctx.state)
     _, left = form_batches(units, budget.batch_size(ctx.state), max_batches=cap)
     left_ids = {unit["coverage_id"] for unit in left}
+    beyond = scale is not None and bool(left)
     for unit in units:
         if unit["coverage_id"] in left_ids:
-            defer(unit, REASON_BUDGET)
+            defer(unit, REASON_CEILING if beyond else REASON_BUDGET)
     with transaction(ctx):
         save_ledger(ctx, units)  # always written, also when it holds no unit
+    # No pending incomplete reason here: it would stop the critic waves. The deferred units
+    # keep the report partial (open coverage units) and the scope line names the ceiling.
     return {
         "units": len(units),
         "planned": len(units) - len(left),
         "deferred": len(left),
         "hunt_budget": cap,
         "level": level,
+        "max_agent_tasks": ctx.state["budget"]["max_agent_tasks"],
+        "segments": len(segments_mod.load_segments(ctx.run_dir)),
     }
 
 
@@ -734,23 +801,43 @@ def _reset_orphans(ctx: RunContext) -> int:
 
 
 def create_critic(ctx: RunContext, wave: int) -> str | None:
-    """Create the critic task after hunt wave ``wave`` (None when the budget has no room)."""
+    """Create the critic tasks after hunt wave ``wave``; return the first (None when the budget
+    has no room for any).
+
+    The ledger is split into chunks of whole segments of at most
+    :data:`kalkan.run.segments.CRITIC_UNITS` units (:func:`kalkan.run.segments.critic_chunks`);
+    each chunk gets its own critic task with the surfaces of its files. A small ledger is one
+    chunk: one critic task, as before (dedupe key ``critic:w<wave>``).
+    """
     ctx.reload()
-    key = f"critic:w{wave}"
-    existing = find_by_dedupe_key(ctx.state, key)
-    if existing is not None:
-        return existing
-    if budget.available(ctx.state, "critic") < 1:
-        return None
-    return new_task(
-        ctx,
-        "critic",
-        "hunt",
-        critic_input(ctx, load_ledger(ctx), wave),
-        priority=85,
-        dedupe_key=key,
-        meta={"wave": wave},
-    )
+    ledger = load_ledger(ctx)
+    segments = segments_mod.load_segments(ctx.run_dir)
+    chunks = segments_mod.critic_chunks(ledger, segments)
+    created: list[str] = []
+    for index, chunk in enumerate(chunks):
+        key = f"critic:w{wave}" if index == 0 else f"critic:w{wave}:c{index + 1}"
+        existing = find_by_dedupe_key(ctx.state, key)
+        if existing is not None:
+            created.append(existing)
+            continue
+        if budget.available(ctx.state, "critic") < 1:
+            if index:
+                mark_incomplete(ctx, REASON_CRITIC_BUDGET)
+            break
+        files = {path for unit in chunk for path in unit.get("starting_paths") or []}
+        created.append(
+            new_task(
+                ctx,
+                "critic",
+                "hunt",
+                critic_input(ctx, chunk, wave, files=files if len(chunks) > 1 else None),
+                priority=85,
+                dedupe_key=key,
+                meta={"wave": wave, **({"chunk": index + 1} if len(chunks) > 1 else {})},
+            )
+        )
+        ctx.reload()
+    return created[0] if created else None
 
 
 def _wave_of(task: dict[str, Any]) -> int:
