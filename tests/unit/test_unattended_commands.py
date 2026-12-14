@@ -603,4 +603,6 @@ def test_cli_token_threshold_is_not_passed_as_a_host_flag(env, capsys):
     assert main([*args, "1000", "--json"]) == EXIT_OK
     doc = json.loads(capsys.readouterr().out)
     assert doc["max_tokens"] == 1000 and "--max-tokens" not in doc["rounds"][0]["argv"]
-    assert main([*args, "0"]) == EXIT_USAGE
+    with pytest.raises(SystemExit) as exc:
+        main([*args, "0"])
+    assert exc.value.code == EXIT_USAGE
