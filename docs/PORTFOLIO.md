@@ -67,3 +67,15 @@ accounting is excluded from its metric. Older summaries may lack round counts.
 `last_minus_prior_median` holds out the latest matching run and compares its usage
 with at least two earlier measurements. Positive values mean higher usage. These ranges
 are historical observations. They do not predict a guaranteed budget or invoice.
+
+## Measure quality
+
+Use `kalkan run portfolio RUN_A RUN_B RUN_C --benchmark labels.json` for independent
+repeats of a fixed commit, scope and configuration. Keep a copy of the labels and any
+grouping file with the results. Supply `--review` when using custom group IDs.
+The labels file maps group IDs to human decisions, for example `{"known-1": true, "noise": false}`.
+Include known positives that no run found. Scores use confirmed groups. Unlabeled predictions
+are counted separately and excluded from precision. Recall includes all labeled positives.
+Empty denominators yield null. Stability is the intersection divided by the union of
+confirmed groups. Scores include coverage flags, engine version, profile and available usage.
+Only use these numbers for a comparable dataset. A customer's manual labels must stay local.

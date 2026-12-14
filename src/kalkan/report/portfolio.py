@@ -34,6 +34,9 @@ def register(commands: argparse._SubParsersAction) -> None:
     formats.add_argument("--html", action="store_true", help="write a local portfolio to stdout")
     formats.add_argument("--json", action="store_true", help="write grouped records to stdout")
     formats.add_argument("--ci", action="store_true", help="JSON changes for same-scope revisions")
+    formats.add_argument(
+        "--benchmark", type=Path, metavar="LABELS", help="score against human labels"
+    )
     parser.set_defaults(func=_command)
 
 
@@ -166,7 +169,19 @@ def portfolio(runs: list[Path], review: dict, today: date) -> dict[str, Any]:
     rows.sort(key=lambda row: (row["verdict"], -row["open_records"], row["key"]))
     return {
         "runs": [
-            {"run_id": r["run_id"], "partial": r["partial"], "complete": r["complete"]}
+            {
+                k: r[k]
+                for k in (
+                    "run_id",
+                    "profile",
+                    "version",
+                    "partial",
+                    "complete",
+                    "active_seconds",
+                    "estimated_cost_usd",
+                    "complete_tokens",
+                )
+            }
             for r in summaries
         ],
         "confirmed_groups": sum(row["verdict"] == "confirmed" for row in rows),
@@ -288,12 +303,60 @@ def transitions(data: dict) -> dict:
     }
 
 
+def benchmark(data: dict, labels: dict) -> dict:
+    """Evaluate confirmed groups against independent positive and negative labels."""
+    if (
+        not isinstance(labels, dict)
+        or not labels
+        or not all(_GROUP.fullmatch(key) and type(value) is bool for key, value in labels.items())
+    ):
+        raise ValidationError("expected a nonempty JSON object of group IDs to boolean labels")
+    positives = {k for k, value in labels.items() if value}
+    predictions = {r["run_id"]: set() for r in data["runs"]}
+    for group in data["groups"]:
+        for source in group["sources"]:
+            if source["verdict"] == "confirmed":
+                predictions[source["run_id"]].add(group["key"])
+    scores = []
+    for run in data["runs"]:
+        found = predictions[run["run_id"]]
+        labeled = found.intersection(labels)
+        tp = len(labeled & positives)
+        scores.append(
+            {
+                **run,
+                "true_positive": tp,
+                "false_positive": len(labeled) - tp,
+                "false_negative": len(positives) - tp,
+                "unlabeled": len(found - labeled),
+                "precision": round(tp / len(labeled), 4) if labeled else None,
+                "recall": round(tp / len(positives), 4) if positives else None,
+            }
+        )
+    samples = list(predictions.values())
+    union = set.union(*samples)
+    return {
+        "scores": scores,
+        "label_count": len(labels),
+        "confirmed_stability": round(len(set.intersection(*samples)) / len(union), 4)
+        if union
+        else None,
+    }
+
+
 def _command(args: argparse.Namespace) -> int:
     try:
         review = read_json(args.review, enforce_limits=False) if args.review else {}
     except (OSError, ValueError, RecursionError) as exc:
         raise ValidationError("cannot load review file") from exc
     data = portfolio([resolve_run(name) for name in args.runs], review, date.today())
+    if args.benchmark:
+        try:
+            labels = read_json(args.benchmark, enforce_limits=False)
+        except (OSError, ValueError, RecursionError) as exc:
+            raise ValidationError("cannot load independent labels") from exc
+        print(json.dumps(benchmark(data, labels), sort_keys=True))
+        return 0
     if args.ci:
         result = transitions(data)
         print(json.dumps(result, sort_keys=True))

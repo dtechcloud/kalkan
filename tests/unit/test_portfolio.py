@@ -115,3 +115,20 @@ def test_ci_requires_explicit_review_and_current_complete_coverage(runs, capsys)
     assert transitions(portfolio(runs, {}, TODAY))["changes"]["not_observed"] == 1
     result = transitions(portfolio(runs, edit, TODAY))
     assert result["changes"]["verified_fixed"] == 1 and not result["needs_review"]
+
+
+def test_independent_labels_include_missed_groups_and_exclude_unknowns(runs):
+    from kalkan.report.portfolio import benchmark
+
+    data = portfolio(runs, {}, TODAY)
+    confirmed = [g["key"] for g in data["groups"] if g["verdict"] == "confirmed"]
+    result = benchmark(data, {confirmed[0]: True, "missed": True})
+    assert result["confirmed_stability"] == 1
+    assert result["scores"][0]["recall"] == 0.5
+    assert result["scores"][0]["precision"] == 1
+    assert result["scores"][0]["unlabeled"] == 1
+    result = benchmark(data, {confirmed[0]: True, confirmed[1]: False})
+    assert result["scores"][0]["precision"] == 0.5
+    assert result["scores"][1]["partial"]
+    with pytest.raises(ValidationError):
+        benchmark(data, {confirmed[0]: "yes"})
