@@ -200,6 +200,13 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "devam: the value of the run); resume with devam",
     )
     parser.add_argument(
+        "--max-tokens",
+        type=loop_mod.tokens_arg,
+        metavar="N",
+        help="stop before the next agent round at N recorded tokens including cached input "
+        "across sessions. The current round can exceed N. Repeat on resume.",
+    )
+    parser.add_argument(
         "--max-usd",
         type=loop_mod.usd_arg,
         default=None,
@@ -569,6 +576,7 @@ def _agents_result(
         command=command,
         plugin=plugin,
         max_usd=args.max_usd,
+        max_tokens=args.max_tokens,
     )
     _say("agents: Claude Code rounds start now; they wait through usage-limit resets")
     with drive.RunWatcher(ctx.run_dir, _say):

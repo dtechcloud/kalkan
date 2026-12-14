@@ -178,6 +178,13 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "value of the run)",
     )
     parser.add_argument(
+        "--max-tokens",
+        type=loop_mod.tokens_arg,
+        metavar="N",
+        help="stop before the next agent round at N recorded tokens including cached input "
+        "across sessions. The current round can exceed N. Repeat on resume.",
+    )
+    parser.add_argument(
         "--max-usd",
         type=loop_mod.usd_arg,
         default=None,
@@ -431,6 +438,7 @@ def prepare(
     command: str | None = None,
     plugin: bool | None = None,
     max_usd: float | None = None,
+    max_tokens: int | None = None,
     lang: str = "en",
     accept_codex_risk: bool = False,
 ) -> Launch:
@@ -464,6 +472,7 @@ def prepare(
         run_id=run_id,
         latest=latest,
         max_usd=max_usd,
+        max_tokens=max_tokens,
         lang=lang,
     )
     runs_dir = _runs_root()
@@ -604,6 +613,7 @@ def _cmd_unattended(args: argparse.Namespace) -> int:
         command=command,
         plugin=plugin,
         max_usd=args.max_usd,
+        max_tokens=args.max_tokens,
         lang=args.lang or "en",
         accept_codex_risk=args.accept_codex_risk,
     )
@@ -658,6 +668,7 @@ def _dry_run(args: argparse.Namespace, launch: Launch) -> int:
                 "max_hours": options.max_hours,
                 "round_hours": options.round_hours,
                 "max_usd": options.max_usd,
+                "max_tokens": options.max_tokens,
                 "run_id": run_id,
                 "init_argv": init_argv,
                 "init_command_line": init_line,

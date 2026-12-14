@@ -68,6 +68,7 @@ from kalkan.findings.severity import from_label, rank
 from kalkan.findings.taxonomy import get_class
 from kalkan.findings.validate import validate_findings
 from kalkan.report import i18n
+from kalkan.report.build import engine_sha256
 from kalkan.resources import home
 from kalkan.run.budget import PROFILE_ALIASES
 from kalkan.run.state import PHASES, load_state, parse_task_id
@@ -398,6 +399,7 @@ class ReportModel:
     run_options: dict[str, Any] = field(default_factory=dict)
     #: Totals of ``usage.jsonl`` (:func:`kalkan.run.usage.summarize`), None when not recorded.
     usage: dict[str, Any] | None = None
+    renderer_sha256: str | None = None
 
     def run_type(self) -> str:
         """Return the run type: profile or tools-only, with the sandbox and the live paths."""
@@ -1273,6 +1275,7 @@ def build_model(
     else:
         model.target_dir = directory / "target"
     _load_manifest(model, directory)
+    model.renderer_sha256 = engine_sha256()
     model.usage = usage_summary(load_usage(directory))
     _load_findings(model, directory)
     candidates = _load_candidates(model, directory)

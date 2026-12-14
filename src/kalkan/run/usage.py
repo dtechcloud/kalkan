@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Cost, time and token usage of a run (``usage.jsonl`` in the run folder).
 
-Every round of ``kalkan-audit`` / ``kalkan unattended`` is one ``claude -p --output-format
+Codex reports input including cache reads and output including reasoning. Normalize cache
+reads into their own bucket and leave reasoning inside output. No price is inferred.
+
+Every Claude round of ``kalkan-audit`` / ``kalkan unattended`` is one ``claude -p --output-format
 stream-json`` session. Its last event, ``{"type": "result", ...}``, reports the cost of the
 session (``total_cost_usd``, subagents included), its time (``duration_ms``,
 ``duration_api_ms``), its turns and its tokens. :func:`parse_result` keeps only these numbers:
@@ -90,6 +93,45 @@ def parse_init(line: str) -> dict[str, Any] | None:
         if isinstance(value, str) and value.strip():
             record[ours] = value.strip()[:80]
     return record
+
+
+def parse_codex(line: str) -> dict[str, Any] | None:
+    """Read counters only from a top-level Codex turn.completed event."""
+    if '"turn.completed"' not in line or len(line) > _MAX_LINE_CHARS:
+        return None
+    try:
+        event = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(event, dict) or event.get("type") != "turn.completed":
+        return None
+    usage = event.get("usage")
+    if not isinstance(usage, dict):
+        return {}
+    incoming = usage.get("input_tokens")
+    cached = usage.get("cached_input_tokens", 0)
+    outgoing = usage.get("output_tokens")
+    if any(type(v) is not int or not 0 <= v < 2**63 for v in (incoming, cached, outgoing)):
+        return {}
+    if cached > incoming:
+        return {}
+    return {
+        "tokens": {
+            "input_tokens": incoming - cached,
+            "cache_read_input_tokens": cached,
+            "output_tokens": outgoing,
+        }
+    }
+
+
+def codex_totals(turns: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate all completed turns of a single exec call without retaining text."""
+    if not turns or any("tokens" not in turn for turn in turns):
+        return {"result_event": False}
+    return {
+        "num_turns": len(turns),
+        "tokens": {key: sum(turn["tokens"].get(key, 0) for turn in turns) for key in _TOKEN_KEYS},
+    }
 
 
 def parse_result(line: str) -> dict[str, Any] | None:
@@ -185,7 +227,11 @@ def summarize(rounds: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
     return {
         "rounds": len(items),
         "rounds_with_cost": sum(1 for item in items if "total_cost_usd" in item),
-        "cost_usd": round(cost, 4),
+        "cost_usd": round(cost, 4) if any("total_cost_usd" in item for item in items) else None,
+        "hosts": sorted(
+            {item["host"] for item in items if item.get("host") in ("codex", "claude")}
+        ),
+        "rounds_with_tokens": sum(1 for item in items if item.get("tokens")),
         "active_seconds": round(sum(_number(item.get("wall_seconds")) or 0.0 for item in items)),
         "api_seconds": round(
             sum(_number(item.get("duration_api_ms")) or 0.0 for item in items) / 1000
@@ -197,3 +243,37 @@ def summarize(rounds: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
         },
         "auth": sorted({str(item["auth"]) for item in items if isinstance(item.get("auth"), str)}),
     }
+
+
+def recorded_tokens(run_dir: Path, *, minimum_rounds: int = 0) -> int | None:
+    """Count every recorded round for a threshold. Never treat a broken record as zero."""
+    path = run_dir / USAGE_NAME
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None if minimum_rounds else 0
+    except OSError:
+        return None
+    try:
+        lines = safe_io.read_text_bounded(path, MAX_USAGE_BYTES).splitlines()
+        if not lines or len(lines) < minimum_rounds:
+            return None
+        total = 0
+        for line in lines:
+            item = json.loads(line)
+            if not isinstance(item, dict) or item.get("timed_out"):
+                return None
+            tokens = item.get("tokens")
+            if (
+                not isinstance(tokens, dict)
+                or not {"input_tokens", "output_tokens"} <= tokens.keys()
+            ):
+                return None
+            for key in _TOKEN_KEYS:
+                value = tokens.get(key, 0)
+                if type(value) is not int or not 0 <= value < 2**63:
+                    return None
+                total += value
+        return total
+    except (UnsafeInputError, ValueError, RecursionError):
+        return None

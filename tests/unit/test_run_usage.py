@@ -160,3 +160,23 @@ def test_usage_never_follows_a_planted_link(tmp_path):
         usage.append(run_dir, {"round": 1})
     assert outside.read_text(encoding="utf-8") == "keep\n"
     assert usage.load(run_dir) == []
+
+
+def test_codex_cost_is_unknown_and_malformed_counters_are_ignored(tmp_path):
+    for invalid in (None, -1, 1.5, True, 101):
+        line = json.dumps(
+            {
+                "type": "turn.completed",
+                "usage": {"input_tokens": 100, "cached_input_tokens": invalid, "output_tokens": 2},
+            }
+        )
+        assert usage.parse_codex(line) == {}
+    run = tmp_path / RUN_ID
+    shutil.copytree(GOLDEN / "run" / RUN_ID, run)
+    merge_run(run)
+    usage.append(run, {"host": "codex", "tokens": {"input_tokens": 12, "output_tokens": 4}})
+    model = build_model(run, installed_tools=GOLDEN / "installed.json")
+    assert model.usage["cost_usd"] is None
+    assert "16 recorded tokens" in usage_text(model.usage)
+    assert "Recorded 16 tokens" in render_executive(model, "en")
+    assert "Toplam maliyet bilinmiyor" in render_executive(model, "tr")
