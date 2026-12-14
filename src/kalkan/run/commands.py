@@ -310,7 +310,10 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     history = run_sub.add_parser("history", help="List saved report summaries, newest first.")
     history.add_argument("--filter", default="", help="case-insensitive substring of the run ID")
     history.add_argument("--limit", type=_positive_int, help="stop after N reports")
-    _add_json_option(history)
+    history.add_argument("--lang", choices=("en", "tr"), default="en", help="HTML language")
+    output = history.add_mutually_exclusive_group()
+    output.add_argument("--html", action="store_true", help="print a standalone HTML dashboard")
+    output.add_argument("--json", action="store_true", help="print structured history")
     history.set_defaults(func=_cmd_run_history)
 
     compare = run_sub.add_parser(
@@ -810,7 +813,11 @@ def _cmd_run_history(args: argparse.Namespace) -> int:
     from kalkan.run.ids import runs_root  # noqa: PLC0415
 
     data = history(runs_root(), query=args.filter, limit=args.limit)
-    if args.json:
+    if args.html:
+        from kalkan.report.dashboard import render_dashboard  # noqa: PLC0415
+
+        print(render_dashboard(data, args.lang))
+    elif args.json:
         _print_json(data)
     else:
         print(format_history(data))

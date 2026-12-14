@@ -69,3 +69,13 @@ def test_engine_shares_use_only_measured_time_in_each_group(tmp_path):
     )
     timings = history(tmp_path)["engine_times"]
     assert [item["share_percent"] for item in timings] == [75, 25, None]
+
+
+def test_dashboard_escapes_report_data_and_uses_no_remote_assets(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("KALKAN_RUNS_DIR", str(tmp_path))
+    report(tmp_path, profile="<script>bad()</script>", target={"source": "hidden-target"})
+    assert main(["run", "history", "--html", "--lang", "tr"]) == 0
+    html = capsys.readouterr().out
+    assert "Denetim geçmişi" in html and "&lt;script&gt;" in html
+    assert html.count("<script>") == 1 and "hidden-target" not in html
+    assert "https://" not in html and "src=" not in html
