@@ -165,6 +165,7 @@ def render_dashboard(data: dict[str, Any], lang: str = "en") -> str:
     options.append(f'<option value="partial">{completed} ({data["completed_partial"]})</option>')
     follow = []
     keys = {}
+    gap_bars = []
     for index, entry in enumerate(data["coverage_follow_up"]):
         code = entry["code"]
         key = keys[code] = str(index)
@@ -184,11 +185,7 @@ def render_dashboard(data: dict[str, Any], lang: str = "en") -> str:
         panel = f"""<div class="box"><h2>{t("Coverage follow-up", "Kapsam takibi")}</h2>
 <p>{completed} · {num(data["completed_partial"])} / {num(count)}</p>
 {"".join(follow)}</div>"""
-    gaps = "".join(
-        bar(labels.get(code, code), 100 * n / max(1, count), str(n))
-        for entry in data["coverage_follow_up"]
-        for code, n in [(entry["code"], entry["reports"])]
-    )
+    gaps = "".join(gap_bars)
     timings = [r for r in data["engine_times"] if r["group"] == "scans" and r["share_percent"]]
     bars = "".join(
         bar(r["engine"], r["share_percent"], f"{r['share_percent']:.1f}%") for r in timings[:5]
@@ -223,6 +220,11 @@ def render_dashboard(data: dict[str, Any], lang: str = "en") -> str:
             suffix = f" ({num(quantity)})" if quantity is not None else ""
             reasons.append(labels.get(code, code) + suffix)
         reasons += [f"{k} ({n})" for k, n in coverage["unchecked_manifests"].items()]
+        if nuget := coverage.get("nuget"):
+            reasons.append(
+                f"NuGet · {num(nuget['exact_pins'])} {t('exact pins', 'sabit sürüm')} · "
+                f"{num(nuget['ranges'])} {t('version ranges', 'sürüm aralığı')}"
+            )
         reasons.append(f"{row['profile']} · v{row['version']} · {rid}")
         details = escape(" · ".join(reasons))
         stamp = f"{rid[:4]}-{rid[4:6]}-{rid[6:8]} {rid[9:11]}:{rid[11:13]}"

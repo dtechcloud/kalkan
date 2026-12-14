@@ -1007,3 +1007,16 @@ once per run. Its item total is null if any affected report lacks a count. The o
 `partial_reasons` keeps the recorded codes. A partial summary without reason codes appears
 as `unknown` in follow-up. The HTML selector and text filter apply to the table only.
 History reads saved summaries and does not open target copies, source files or task outputs.
+
+### Offline NuGet coverage review
+
+`sca nuget-assets FILE --run ID --manifest RELATIVE_PATH --json` compares an existing
+NuGet inventory to one unchecked project in the saved summary and its manifest pins.
+The path is a lookup key. Restore paths are never opened. The project path must match
+the given relative suffix. The comparison tests exact version strings across the union
+of resolved packages, ignoring package name case. An exact pin present in one framework
+may be absent in another. `pins_present`, `pin_differences` and `insufficient_evidence`
+describe this comparison only. Freshness remains unverified and the gap remains open.
+No files are updated. CycloneDX export remains a separate inventory operation.
+`run history` also shows counts of NuGet pins and version ranges in saved summaries,
+without embedding manifest paths or restore locations.

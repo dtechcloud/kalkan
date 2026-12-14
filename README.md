@@ -171,7 +171,10 @@ kalkan run history --limit 20
 kalkan run history --html > history.html
 kalkan run compare OLD_RUN_ID NEW_RUN_ID --json
 kalkan sca nuget-assets obj/project.assets.json --cyclonedx > inventory.cdx.json
+kalkan sca nuget-assets obj/project.assets.json --run RUN_ID --manifest src/App.csproj --json
 ```
+
+Use the relative project path from the saved summary. The comparison checks for recorded package names and versions in the supplied inventory. Matching pins alone cannot establish freshness or full dependency coverage. The saved run stays unchanged.
 
 The HTML coverage panel groups gaps by reason. Select **Show runs** to filter the table. A finished run may still have partial coverage.
 

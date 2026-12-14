@@ -29,7 +29,7 @@ For host restrictions and consent see [Codex](CODEX.md) and [the plugin](PLUGIN.
 | `kalkan sandbox pull` | `--json` |
 | `kalkan sandbox status` | `--json` |
 | `kalkan sca match` | `--json` `--online` `--run` `--timeout` |
-| `kalkan sca nuget-assets` | `--cyclonedx` `--json` |
+| `kalkan sca nuget-assets` | `--cyclonedx` `--json` `--manifest` `--run` |
 | `kalkan sca reach` | `--json` `--max-tasks` `--online` `--run` `--timeout` |
 | `kalkan sca sbom` | `--json` `--online` `--run` `--timeout` |
 | `kalkan sca update-db` | `--ecosystems` `--force` `--go-source` `--json` `--max-age` `--no-go` `--no-grype` `--no-osv` `--no-retire` `--timeout` |

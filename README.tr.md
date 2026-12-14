@@ -171,7 +171,10 @@ kalkan run history --limit 20
 kalkan run history --html --lang tr > gecmis.html
 kalkan run compare ESKI_RUN_ID YENI_RUN_ID --json
 kalkan sca nuget-assets obj/project.assets.json --cyclonedx > envanter.cdx.json
+kalkan sca nuget-assets obj/project.assets.json --run RUN_ID --manifest src/App.csproj --json
 ```
+
+Kayıtlı özetteki göreli proje yolunu kullan. Karşılaştırma, kayıtlı paket adlarını ve sürümlerini verdiğin envanterde arar. Eşleşme, envanterin güncelliğini veya kapsamın tam olduğunu kanıtlamaz. Denetim kaydı değişmez.
 
 HTML raporundaki kapsam takibi bölümü eksikleri nedenine göre gruplar. Tabloyu süzmek için **Denetimleri göster** düğmesini kullan. Biten bir denetimin kapsamı kısmi olabilir.
 

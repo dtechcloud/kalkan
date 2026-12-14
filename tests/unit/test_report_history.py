@@ -110,3 +110,23 @@ def test_dashboard_filter_uses_opaque_keys_and_escapes_labels(tmp_path):
         assert 'value="partial"' in html
     assert "3 kayıt" in html
     assert "Kilit dosyalarını" in html
+
+
+def test_nuget_details_preserve_unknowns_and_omit_paths(tmp_path):
+    from kalkan.report.dashboard import render_dashboard
+
+    report(
+        tmp_path,
+        coverage_gaps={
+            "unchecked_manifests": [
+                {"ecosystem": "NuGet", "file": "private.csproj", "exact_pins": 3, "ranges": 1},
+                {"ecosystem": "NuGet", "exact_pins": 4},
+                {"ecosystem": "npm", "exact_pins": 9},
+            ]
+        },
+    )
+    data = history(tmp_path)
+    assert data["runs"][0]["coverage"]["nuget"] == {"manifests": 2, "exact_pins": 7, "ranges": None}
+    html = render_dashboard(data, "tr")
+    assert "7 sabit sürüm" in html and "— sürüm aralığı" in html
+    assert "private.csproj" not in html and "private.csproj" not in json.dumps(data)

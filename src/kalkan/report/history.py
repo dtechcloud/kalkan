@@ -25,6 +25,20 @@ def _label(value: object) -> str:
     return "".join(c for c in value[:80] if c.isprintable()) if isinstance(value, str) else ""
 
 
+def _nuget(gaps: object) -> dict[str, int | None] | None:
+    """Count manifest occurrences, without retaining project names or local paths."""
+    if not isinstance(gaps, list):
+        return None
+    rows = [item for item in gaps if _map(item).get("ecosystem") == "NuGet"]
+    if not rows:
+        return None
+    result: dict[str, int | None] = {"manifests": len(rows)}
+    for key in ("exact_pins", "ranges"):
+        values = [_count(row.get(key)) for row in rows]
+        result[key] = None if None in values else sum(values)
+    return result
+
+
 def _coverage(doc: dict[str, Any]) -> dict[str, Any]:
     ledger = _map(doc.get("coverage"))
     by_status = _map(ledger.get("by_status"))
@@ -50,6 +64,7 @@ def _coverage(doc: dict[str, Any]) -> dict[str, Any]:
         "deferred": _count(by_status.get("deferred")) if ledger else None,
         "reasons": sorted(counts),
         "reason_counts": counts,
+        "nuget": _nuget(gaps),
         "unchecked_manifests": dict(
             Counter(_label(_map(gap).get("ecosystem")) or "unknown" for gap in gaps)
         )
