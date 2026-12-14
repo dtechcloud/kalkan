@@ -10,8 +10,8 @@ findings of different runs are the same issue when
 2. their class and the file of their location are equal and the lines are at most
    :data:`LINE_WINDOW` apart.
 
-The matching is greedy in run order: a finding joins the first group that holds no finding of
-its own run yet. A group is one issue; it records the verdict and the severity in each run.
+Matching prefers an exact fingerprint, then the closest eligible line in run order.
+A group accepts at most one finding per run and records its verdict and severity.
 The result names the issues found by every run, by some runs, the verdict and severity changes
 and, for each run, its type, time and recorded cost (``usage.jsonl``).
 """
@@ -181,7 +181,11 @@ def format_comparison(result: Mapping[str, Any]) -> str:
     lines = []
     for index, run in enumerate(result["runs"], start=1):
         usage = run.get("usage") or {}
-        cost = f"USD {usage['cost_usd']:.2f}" if usage.get("cost_usd") is not None else "cost —"
+        cost = (
+            f"USD {usage['cost_usd']:.2f}"
+            if usage.get("cost_usd") is not None and "codex" not in usage.get("hosts", [])
+            else "cost —"
+        )
         minutes = round((run.get("elapsed_seconds") or 0) / 60)
         counts = run["counts"]
         lines.append(

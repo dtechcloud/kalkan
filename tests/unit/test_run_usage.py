@@ -180,3 +180,15 @@ def test_codex_cost_is_unknown_and_malformed_counters_are_ignored(tmp_path):
     assert "16 recorded tokens" in usage_text(model.usage)
     assert "Recorded 16 tokens" in render_executive(model, "en")
     assert "Toplam maliyet bilinmiyor" in render_executive(model, "tr")
+
+
+def test_cross_host_totals_never_label_partial_cost_as_full():
+    total = usage.summarize(
+        [
+            {"host": "claude", "total_cost_usd": 1.5},
+            {"host": "codex", "tokens": {"input_tokens": 100, "output_tokens": 3}},
+        ]
+    )
+    assert total["cost_usd"] is None
+    assert total["rounds_with_cost"] == 1
+    assert total["hosts"] == ["claude", "codex"]

@@ -1713,7 +1713,12 @@ class UnattendedLoop:
         return (
             f"kalkan {__version__}, {what}, max {_hours_text(options.max_hours)} h, "
             f"{_hours_text(options.round_hours)} h per round, host {self._host.name}, "
-            f"login {self._auth.describe()}"
+            + (
+                "login via Codex CLI"
+                if self._host.name == "codex"
+                else f"login {self._auth.describe()}"
+            )
+            + (f", max {options.max_tokens} tokens between rounds" if options.max_tokens else "")
             + (f", max USD {options.max_usd:.2f}" if options.max_usd is not None else "")
             + f", cwd {self._cwd.as_posix()}, deadline {ids.format_ts(self._deadline)}"
         )

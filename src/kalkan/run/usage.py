@@ -224,13 +224,14 @@ def summarize(rounds: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
                 number = _number(value)
                 if number is not None:
                     total[key] = total.get(key, 0.0) + number
+    hosts = sorted({item["host"] for item in items if item.get("host") in ("codex", "claude")})
     return {
         "rounds": len(items),
         "rounds_with_cost": sum(1 for item in items if "total_cost_usd" in item),
-        "cost_usd": round(cost, 4) if any("total_cost_usd" in item for item in items) else None,
-        "hosts": sorted(
-            {item["host"] for item in items if item.get("host") in ("codex", "claude")}
-        ),
+        "cost_usd": round(cost, 4)
+        if "codex" not in hosts and any("total_cost_usd" in item for item in items)
+        else None,
+        "hosts": hosts,
         "rounds_with_tokens": sum(1 for item in items if item.get("tokens")),
         "active_seconds": round(sum(_number(item.get("wall_seconds")) or 0.0 for item in items)),
         "api_seconds": round(

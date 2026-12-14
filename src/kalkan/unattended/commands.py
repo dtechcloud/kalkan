@@ -688,7 +688,8 @@ def _dry_run(args: argparse.Namespace, launch: Launch) -> int:
         *(f"{item['when']}: {item['command_line']}" for item in rounds),
         f"status after each round: {loop_mod.format_command(status_argv)}",
         f"limits: {options.max_hours:g} hours in total, {options.round_hours:g} hours per round"
-        + (f", USD {options.max_usd:.2f} in total" if options.max_usd is not None else ""),
+        + (f", USD {options.max_usd:.2f} in total" if options.max_usd is not None else "")
+        + (f", {options.max_tokens} tokens between rounds" if options.max_tokens else ""),
     ]
     _write_stdout("\n".join(lines) + "\n")
     return EXIT_OK
