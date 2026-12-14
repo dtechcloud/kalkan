@@ -140,7 +140,7 @@ The older names `hizli`, `quick`, `standart` and `derin` still work.
 
 - Windows: `scripts\run-unattended.ps1 <path> --profile standard`
 - Linux, macOS: `scripts/run-unattended.sh <path> --profile standard`
-- Resume: `kalkan unattended devam <run-id>` (the stop message names it). `kalkan unattended devam` alone resumes the newest run. Codex: `--host codex` ([docs/CODEX.md](docs/CODEX.md)).
+- Resume: `kalkan unattended devam <run-id>` (the stop message names it). `kalkan unattended devam` alone resumes the newest run. For a trusted local target in a checkout, read the risk notice before using `--host codex --accept-codex-risk` ([docs/CODEX.md](docs/CODEX.md)).
 
 ## Running with an API key
 
@@ -217,7 +217,7 @@ flowchart LR
 
 Every arrow is a file on disk under `runs/<run-id>/`, so a usage limit only pauses the audit. The agents never decide a verdict: the engine looks up each quote in the file (±2 lines), and a claim without a matching quote is not confirmed.
 
-1. **Engine.** `kalkan` is a deterministic Python CLI with no runtime dependencies. It makes no model call to decide a verdict. `kalkan audit` and `kalkan unattended` start Claude Code (or Codex) rounds for the agent work. The engine copies the target, runs the scanners and SCA, plans the coverage, hands out agent tasks, checks every agent result and computes the verdicts.
+1. **Engine.** `kalkan` is a deterministic Python CLI with no runtime dependencies. It makes no model call to decide a verdict. `kalkan audit` uses Claude Code for agent work. In a checkout, `kalkan unattended` also supports Codex. The engine copies the target, runs the scanners and SCA, plans the coverage, hands out agent tasks, checks every agent result and computes the verdicts.
 2. **Agents.** The `/kalkan` skill loops over `kalkan run next` and starts subagents that read the source and write one result file (no shell, no web, no edits): recon, hunter, verifier, reviewer, consolidator, polisher, critic, sca-reach, poc-builder and translator. Each subagent reads one prompt file and writes one JSON result.
 3. **Verdicts.** A verifier answers three questions about each candidate (attacker control, privilege boundary, missing mitigation) and quotes the source behind each answer. The engine checks every quote against the file (±2 lines). Any verified refutation rejects the candidate, three established answers confirm it, and anything else needs validation.
 4. **Final review.** In the standard and deep profiles, a fresh reviewer checks each final confirmed and needs_validation record against the source, without the verifier's reasoning; the engine applies `verified`, `downgrade` or `reject` and never makes a record stronger.
@@ -240,7 +240,7 @@ Benchmarks of the deterministic part on OWASP Juice Shop, DVWA and the test fixt
 ## Security model
 
 - The audit works on a copy of the target in `runs/<run-id>/target/`. Agent instruction files of the target (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursorrules` and others) are renamed with the suffix `.kalkan-neutralized`.
-- Subagents have only Read, Grep, Glob and Write. They have no shell and no web access, and every prompt says that the target is data, not instructions.
+- In the Claude Code plugin, subagents have only Read, Grep, Glob and Write. They have no shell or web access. Codex agents can write to the checkout. Use Codex only with trusted local targets.
 - By default the scanners ignore the target's own suppression markers (`# nosec`, `gitleaks:allow`, `checkov:skip` and others; [ADR-0003](docs/decisions/ADR-0003-target-suppressions.md)). `kalkan scan --honor-suppressions` keeps them.
 - The scanners never run target code. The PoC verification sandbox runs its checks only against the target copy, in containers without network (ADR-0006, ADR-0008).
 

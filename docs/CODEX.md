@@ -2,7 +2,7 @@
 
 kalkan runs under Claude Code and under the OpenAI Codex CLI. The engine (`kalkan`) is the same for both hosts. This document covers the Codex host: setup, interactive audits, headless rounds with `codex exec` and resume after a usage limit.
 
-> **Use Codex mode only for a target you trust.** A Codex subagent can write anywhere in the kalkan checkout, the engine source included, and two engine commands run outside the Codex sandbox. Text in a hostile target can therefore lead to code that runs as you (docs/SECURITY.md, promise 2, Codex mode). Audit an untrusted target with Claude Code. `kalkan unattended --host codex` needs `--accept-codex-risk`.
+> **Use Codex mode only for a target you trust.** A Codex subagent can write anywhere in the kalkan checkout, the engine source included, and two engine commands run outside the Codex sandbox. Text in a hostile target can therefore lead to code that runs as you (docs/SECURITY.md, promise 2, Codex mode). Audit an untrusted target with Claude Code. The unattended runner requires explicit consent with `--accept-codex-risk`.
 
 ## Files for Codex
 
@@ -145,7 +145,7 @@ To test a rule without a session: `codex execpolicy check --pretty --rules .code
 
 ## Unattended runs
 
-`kalkan unattended --host codex` runs the headless rounds above in a loop and waits through usage-limit resets. The Python loop is the same for both hosts (`src/kalkan/unattended/`, `CodexHost` in `hosts.py`).
+In a checkout, the Codex host of `kalkan unattended` runs the headless rounds above in a loop and waits through usage-limit resets. The Python loop is the same for both hosts (`src/kalkan/unattended/`, `CodexHost` in `hosts.py`).
 
 ```sh
 kalkan unattended C:\code\shop --profile standard --host codex --accept-codex-risk
@@ -163,7 +163,7 @@ kalkan unattended devam --host codex --accept-codex-risk
 - **Limit detection.** The loop reads the `message` of `error` events, the `error.message` of `turn.failed` events and plain text lines. It skips every `item.*` event (`agent_message`, `reasoning`, `command_execution` and the others), because items can quote the audit target.
   - `Try again at 3:45 PM.` and `Try again at Oct 17th, 2026 9:05 AM.` resolve in the local time zone. The loop sleeps until that time plus 2 minutes.
   - `Try again later.` has no time. The loop backs off: 5, 10, 20, 40, 60, then 60 minutes.
-  - A depleted-credits or spend-cap message stops the loop with exit code 1, unless the same round also reports a reset time. Add credits or raise the cap, then run `kalkan unattended devam <run-id> --host codex` (the stop message names it).
+  - A depleted-credits or spend-cap message stops the loop with exit code 1, unless the same round also reports a reset time. Add credits or raise the cap, then run `kalkan unattended devam <run-id> --host codex --accept-codex-risk` (the stop message names it).
 - **Exit code.** The loop logs the exit code of `codex exec` but does not trust it. After each round it reads `kalkan run status --run <run-id> --json`.
 - **Doctor.** `kalkan doctor` shows `unattended:codex`: whether `codex` is on PATH, and its version. The check is information only.
 

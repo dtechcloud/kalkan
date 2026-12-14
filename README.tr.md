@@ -140,7 +140,7 @@ Tek komutluk yol `kalkan audit` komutudur ([hızlı başlangıç](#denetim-1-kom
 
 - Windows: `scripts\run-unattended.ps1 <yol> --profile standard`
 - Linux, macOS: `scripts/run-unattended.sh <yol> --profile standard`
-- Devam etmek için: `kalkan unattended devam <run-id>` (durma mesajı bu komutu verir). Yalnızca `kalkan unattended devam` en yeni run'a devam eder. Codex için `--host codex` kullan ([docs/CODEX.md](docs/CODEX.md)).
+- Devam etmek için: `kalkan unattended devam <run-id>` (durma mesajı bu komutu verir). Yalnızca `kalkan unattended devam` en yeni run'a devam eder. Kaynak kurulumunda yalnızca güvendiğin yerel projelerde risk açıklamasını okuyup `--host codex --accept-codex-risk` kullan ([docs/CODEX.md](docs/CODEX.md)).
 
 ## API anahtarıyla çalıştırma
 
@@ -217,7 +217,7 @@ flowchart LR
 
 Her ok, `runs/<run-id>/` altında diskteki bir dosyadır. Bu yüzden kullanım limiti denetimi yalnızca duraklatır. Kararı ajanlar vermez: motor her alıntıyı dosyada arar (±2 satır). Eşleşen alıntısı olmayan bir iddia doğrulanmış sayılmaz.
 
-1. **Motor.** `kalkan`, çalışma zamanında hiçbir bağımlılığı olmayan deterministik bir Python CLI'ıdır. Bir karar vermek için dil modeli çağırmaz. `kalkan audit` ve `kalkan unattended`, ajan işi için Claude Code (veya Codex) turları başlatır. Motor hedefi kopyalar, tarayıcıları ve SCA'yı çalıştırır, kapsamı planlar, ajanlara görev dağıtır, her ajan sonucunu kontrol eder ve kararı hesaplar.
+1. **Motor.** `kalkan`, çalışma zamanında hiçbir bağımlılığı olmayan deterministik bir Python CLI'ıdır. Bir karar vermek için dil modeli çağırmaz. `kalkan audit` ajanlar için Claude Code kullanır. Kaynak kurulumunda `kalkan unattended` Codex de destekler. Motor hedefi kopyalar, tarayıcıları ve SCA'yı çalıştırır, kapsamı planlar, ajanlara görev dağıtır, her ajan sonucunu kontrol eder ve kararı hesaplar.
 2. **Ajanlar.** `/kalkan` skill'i `kalkan run next` döngüsünü çalıştırır ve alt ajanlar başlatır. Bu ajanlar kaynağı okur ve tek bir sonuç dosyası yazar (kabuk yok, web yok, düzenleme yok): recon, hunter, verifier, reviewer, consolidator, polisher, critic, sca-reach, poc-builder ve translator. Her alt ajan tek bir prompt dosyası okur ve tek bir JSON sonucu yazar.
 3. **Karar.** Verifier her aday için üç soruyu yanıtlar: saldırgan kontrolü, yetki sınırı ve eksik koruma. Her yanıtın arkasındaki kaynak satırını alıntılar. Motor her alıntıyı dosyada ±2 satır içinde arar. Doğrulanmış tek bir çürütme adayı reddeder. Üç kanıtlanmış yanıt onu doğrular. Geri kalan her durum `needs_validation` olur.
 4. **Son inceleme.** `standard` ve `deep` profillerinde yeni bir reviewer, doğrulanan ve doğrulama bekleyen her son kaydı verifier'ın gerekçesini görmeden kaynakla karşılaştırır. Motor `verified`, `downgrade` veya `reject` kararını uygular. Bir kaydı hiçbir zaman güçlendirmez.
@@ -240,7 +240,7 @@ OWASP Juice Shop, DVWA ve test fixture'ı üzerinde deterministik kısmın bench
 ## Güvenlik modeli
 
 - Denetim, hedefin `runs/<run-id>/target/` altındaki kopyası üzerinde çalışır. Hedefin ajan talimat dosyaları `.kalkan-neutralized` ekiyle yeniden adlandırılır. Örnekler: `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursorrules`.
-- Alt ajanların yalnızca Read, Grep, Glob ve Write araçları var. Shell ve web erişimleri yok. Her prompt, hedefin talimat değil veri olduğunu söyler.
+- Claude Code eklentisinde alt ajanların yalnızca Read, Grep, Glob ve Write araçları var. Shell ve web erişimleri yok. Codex ajanları Kalkan klasörüne yazabilir. Codex’i yalnızca güvendiğin yerel projelerde kullan.
 - Tarayıcılar varsayılan olarak hedefin kendi bastırma işaretlerini yok sayar. Örnekler: `# nosec`, `gitleaks:allow`, `checkov:skip` ([ADR-0003](docs/decisions/ADR-0003-target-suppressions.md)). `kalkan scan --honor-suppressions` bu işaretleri korur.
 - Tarayıcılar hedef kodu hiçbir zaman çalıştırmaz. PoC doğrulama sandbox'ı kontrollerini yalnızca hedefin kopyası üzerinde, ağsız konteynerlerde çalıştırır (ADR-0006, ADR-0008).
 

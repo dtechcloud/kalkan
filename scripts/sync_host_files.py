@@ -145,9 +145,10 @@ RUNBOOK_REPLACEMENTS: tuple[Replacement, ...] = (
     Replacement(
         "- Unattended (no chat): `scripts/run-unattended.ps1 <target>` on Windows, "
         "`scripts/run-unattended.sh <target>` on Linux and macOS.",
-        "- Unattended (no chat): `scripts/run-unattended.ps1 <target> --host codex` on Windows, "
-        "`scripts/run-unattended.sh <target> --host codex` on Linux and macOS. `docs/CODEX.md` "
-        "describes the `codex exec` round that the runner starts.",
+        "- Unattended (trusted local projects only, read `docs/CODEX.md` before accepting): "
+        "`scripts/run-unattended.ps1 <target> --host codex --accept-codex-risk` on Windows, "
+        "`scripts/run-unattended.sh <target> --host codex --accept-codex-risk` on Linux and macOS. "
+        "`docs/CODEX.md` describes the `codex exec` round that the runner starts.",
     ),
     Replacement(
         "- One command in a terminal (setup check, audit and summary): `.venv/Scripts/kalkan audit "
