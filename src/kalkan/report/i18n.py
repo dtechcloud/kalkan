@@ -502,6 +502,8 @@ _TR: Final[dict[str, str]] = {
     "exec_run_cost_api": "{type}. Takvim süresi {elapsed}, aktif süre {active} ({rounds} tur). "
     "Maliyet: {cost} USD, API hesabından ödendi ({auth}). Tutar, Claude Code'un liste fiyatıyla "
     "yaptığı tahmin. Kesin tutar sağlayıcının faturasında.",
+    "exec_run_tokens": "{type}. Takvim süresi {elapsed}. {measured}/{rounds} turda kaydedilen "
+    "token sayısı {tokens}. Toplam maliyet bilinmiyor.",
     "exec_run_no_cost": "{type}. Takvim süresi {elapsed}. Maliyet kaydedilmedi: etkileşimli "
     "oturum veya yalnızca araç modu. Maliyet `kalkan-audit` ile kaydedilir.",
     "deploy_template_tag": "(yalnızca şablon)",
@@ -996,6 +998,8 @@ _EN: Final[dict[str, str]] = {
     "exec_run_cost_api": "{type}. Calendar time {elapsed}, active time {active} ({rounds} "
     "rounds). Cost: USD {cost}, billed to an API account ({auth}). The amount is the estimate of "
     "Claude Code at list prices; the bill of the provider is the authority.",
+    "exec_run_tokens": "{type}. Calendar time {elapsed}. Recorded {tokens} tokens across "
+    "{measured}/{rounds} rounds. Total cost unavailable.",
     "exec_run_no_cost": "{type}. Calendar time {elapsed}. Cost not recorded: an interactive "
     "session or a tools-only run. `kalkan-audit` records the cost.",
     "deploy_template_tag": "(template only)",

@@ -1,20 +1,20 @@
 <!doctype html>
-<html lang="en" data-title-tr="kalkan: Claude Code için açık kaynak SAST ve güvenlik denetimi" data-title-en="kalkan: open-source SAST and security audit for Claude Code">
+<html lang="en" data-title-tr="kalkan: Claude Code ve Codex için açık kaynak SAST ve güvenlik denetimi" data-title-en="kalkan: open-source SAST and security audit for Claude Code and Codex">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>kalkan: open-source SAST and security audit for Claude Code</title>
-<meta name="description" content="Free, open-source security audit for your code inside Claude Code: 22 pinned SAST, SCA and secret scanners, AI-verified findings. Scans stay on your machine.">
+<title>kalkan: open-source SAST and security audit for Claude Code and Codex</title>
+<meta name="description" content="Open-source code audits for Claude Code and Codex. Run 22 pinned tools locally and review findings with evidence from the source.">
 <link rel="canonical" href="https://kalkan.dtechcloud.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="kalkan">
-<meta property="og:title" content="kalkan: open-source SAST and security audit for Claude Code">
-<meta property="og:description" content="Free, open-source security audit for your code inside Claude Code: 22 pinned SAST, SCA and secret scanners, AI-verified findings. Scans stay on your machine.">
+<meta property="og:title" content="kalkan: open-source SAST and security audit for Claude Code and Codex">
+<meta property="og:description" content="Open-source code audits for Claude Code and Codex. Run 22 pinned tools locally and review findings with evidence from the source.">
 <meta property="og:url" content="https://kalkan.dtechcloud.com/">
 <meta property="og:image" content="https://kalkan.dtechcloud.com/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="kalkan: Last stop before production. Open-source SAST and security audit for Claude Code.">
+<meta property="og:image:alt" content="kalkan: Last stop before production. Open-source SAST and security audit for Claude Code and Codex.">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="tr_TR">
 <meta name="twitter:card" content="summary_large_image">
@@ -57,7 +57,7 @@
     "kalkan SAST"
    ],
    "url": "https://kalkan.dtechcloud.com/",
-   "description": "Free, open-source security audit for your code inside Claude Code: 22 pinned SAST, SCA and secret scanners, AI-verified findings. Scans stay on your machine.",
+   "description": "Open-source code audits for Claude Code and Codex. Run 22 pinned tools locally and review findings with evidence from the source.",
    "applicationCategory": "SecurityApplication",
    "applicationSubCategory": "Static application security testing (SAST)",
    "operatingSystem": "Windows, Linux, macOS",
@@ -122,13 +122,26 @@
         <h1 id="h-hero" lang="en">Last stop before production.</h1>
         <div class="hero-grid">
           <div class="hero-copy">
-            <p class="hero-sub tr" lang="tr">Kaynak kodun için derin güvenlik denetimi, Claude Code içinde. 22 sabit sürümlü araç şüphelileri bulur, ajanlar önemli olanları kaynakta doğrular. Taramalar makinende kalır.</p>
-            <p class="hero-sub en" lang="en">A deep security audit of your source code, inside Claude Code. 22 pinned tools find the candidates, and agents verify the important ones in the source. The scans stay on your machine.</p>
-            <div class="hero-install">
+            <p class="hero-sub tr" lang="tr">Kaynak kodunu Claude Code veya Codex ile denetle. Araçlar yerel çalışır. Ajanlar önemli bulguları kaynak koddan alıntılarla açıklar.</p>
+            <p class="hero-sub en" lang="en">Audit your code with Claude Code or Codex. The tools run locally. Agents explain key findings with evidence from your source.</p>
+            <div class="hero-install" data-tabs>
+              <div class="tabs" role="tablist" aria-label="CLI">
+                <button type="button" role="tab" aria-selected="true" data-tab="claude">Claude Code</button>
+                <button type="button" role="tab" aria-selected="false" data-tab="codex">Codex CLI</button>
+              </div>
+              <div class="hero-install" data-pane="claude">
               <div class="code"><pre><code><span class="p">❯</span> claude plugin marketplace add dtechcloud/kalkan#stable
 <span class="p">❯</span> claude plugin install kalkan@kalkan</code></pre><button class="copy" type="button" aria-label="Kopyala / Copy"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
               <p class="meta"><span class="tr" lang="tr">Sonra Claude Code'u yeniden başlat ve <code>/kalkan &lt;klasör veya git URL&gt;</code> yaz. İlk çalıştırma araçları ve veritabanlarını kurar (5-15 dakika, bir Windows 11 makinesinde bir kez ölçüldü).</span><span class="en" lang="en">Then restart Claude Code and type <code>/kalkan &lt;folder or git URL&gt;</code>. The first run sets up the tools and the databases (5 to 15 minutes, measured once on one Windows 11 machine).</span></p>
               <a class="alt-link" href="docs#kurulum"><span class="tr" lang="tr">Diğer kurulum yolları →</span><span class="en" lang="en">Other ways to install →</span></a>
+              </div>
+              <div class="hero-install" data-pane="codex" hidden>
+                <div class="code"><pre><code><span class="p">❯</span> git clone https://github.com/dtechcloud/kalkan.git
+<span class="p">❯</span> cd kalkan</code></pre><button class="copy" type="button" aria-label="Kopyala / Copy"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+                <p class="meta tr" lang="tr">Kurulumu tamamladıktan sonra Codex içinde <code>$kalkan &lt;yerel-klasör&gt; fast</code> yaz. Yalnızca güvendiğin projeleri kullan. Ajanların okuduğu kod model sağlayıcına gönderilebilir.</p>
+                <p class="meta en" lang="en">After setup, enter <code>$kalkan &lt;local-folder&gt; fast</code> in Codex. Use trusted projects only. Code read by agents may reach your model provider.</p>
+                <a class="alt-link" href="docs#codex"><span class="tr" lang="tr">Codex kurulumunu tamamla →</span><span class="en" lang="en">Finish Codex setup →</span></a>
+              </div>
             </div>
             <div class="cta">
               <a class="btn btn-primary" href="usage"><span class="tr" lang="tr">Tüm komutlar</span><span class="en" lang="en">All commands</span></a>
@@ -250,7 +263,7 @@ Open the executive summary: ~/kalkan-runs/20261026T091512Z-shop-3f2a/report/EXEC
             <ul class="ticks">
               <li><span class="tr" lang="tr">kalkan'ın kendi kodu MIT lisanslı. Bütün kod açık, her satırı okuyabilirsin. Paketle gelen Opengrep kural paketleri kendi lisanslarını korur.</span><span class="en" lang="en">MIT license for kalkan's own code. All the code is open, and you can read every line. The bundled Opengrep rule packs keep their own licenses.</span></li>
               <li><span class="tr" lang="tr">Tek komutla kurulum. Denetim kendi Claude Code oturumunda veya kendi API hesabınla çalışır.</span><span class="en" lang="en">One-command install. The audit runs in your own Claude Code session or on your own API account.</span></li>
-              <li><span class="tr" lang="tr">Taramalar, raporlar ve veritabanları kendi makinende kalır. Ajanlar okudukları dosyaları Anthropic'e veya API sağlayıcına gönderir.</span><span class="en" lang="en">The scans, the reports and the databases stay on your machine. The agents send the files they read to Anthropic or to your API provider.</span></li>
+              <li><span class="tr" lang="tr">Taramalar, raporlar ve veritabanları kendi makinende kalır. Ajanlar okudukları dosyaları seçtiğin model sağlayıcısına gönderebilir.</span><span class="en" lang="en">The scans, the reports and the databases stay on your machine. The agents send the files they read to your chosen model provider.</span></li>
             </ul>
             <a class="btn btn-primary" href="usage"><span class="tr" lang="tr">Kurulum</span><span class="en" lang="en">Install</span></a>
           </div>

@@ -588,3 +588,21 @@ def test_keep_awake_starts_caffeinate_only_on_macos(monkeypatch):
     assert "caffeinate keeps the Mac awake" in messages[0]
     monkeypatch.setenv(unattended_commands.NO_CAFFEINATE_ENV, "1")
     assert unattended_commands.keep_awake(messages.append) is None
+
+
+def test_cli_token_threshold_is_not_passed_as_a_host_flag(env, capsys):
+    args = [
+        "unattended",
+        "app",
+        "--host",
+        "codex",
+        "--accept-codex-risk",
+        "--dry-run",
+        "--max-tokens",
+    ]
+    assert main([*args, "1000", "--json"]) == EXIT_OK
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["max_tokens"] == 1000 and "--max-tokens" not in doc["rounds"][0]["argv"]
+    with pytest.raises(SystemExit) as exc:
+        main([*args, "0"])
+    assert exc.value.code == EXIT_USAGE

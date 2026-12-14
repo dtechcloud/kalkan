@@ -67,16 +67,16 @@
           <p class="en" lang="en">The audit works on a copy. kalkan changes no file and no folder of the target. A trap repository test checks every file, folder and modification time.</p>
         </div>
         <div class="promise">
-          <span class="big">02</span>
-          <h3><span class="tr" lang="tr">Ajanlar yalnız kendi dosyasına yazar.</span><span class="en" lang="en">Agents write only their own file.</span></h3>
-          <p class="tr" lang="tr">Alt ajanların yalnız Read, Grep, Glob ve Write araçları var. Kabuk yok, web yok, MCP aracı yok. Her ajan tek bir dosya yazar: kendi sonucunu.</p>
-          <p class="en" lang="en">The subagents have only Read, Grep, Glob and Write. No shell, no web, no MCP tools. Each agent writes exactly one file: its own result.</p>
+          <span class="big" id="codex">02</span>
+          <h3><span class="tr" lang="tr">Claude Code eklentisinde ajan izinleri</span><span class="en" lang="en">Claude Code plugin permissions</span></h3>
+          <p class="tr" lang="tr">Alt ajanların yalnız Read, Grep, Glob ve Write araçları var. Kabuk yok, web yok, MCP aracı yok. Her ajan tek bir dosya yazar: kendi sonucunu. Codex alt ajanları kalkan klasörüne yazabilir. <a href="docs#codex">Yalnızca güvendiğin projelerde Codex kullan.</a></p>
+          <p class="en" lang="en">The subagents have only Read, Grep, Glob and Write. No shell, no web, no MCP tools. Each agent writes exactly one file: its own result. Codex subagents can write to the checkout. <a href="docs#codex">Use Codex only for trusted targets.</a></p>
         </div>
         <div class="promise">
           <span class="big">03</span>
-          <h3><span class="tr" lang="tr">Veri makinede kalır.</span><span class="en" lang="en">Data stays on the machine.</span></h3>
-          <p class="tr" lang="tr">Tarayıcılar ve SCA varsayılan olarak ağsız çalışır. Dışarı çıkan tek trafik kendi Claude oturumundur: Anthropic'e veya API sağlayıcına gider. Hedef bir git URL'si ise kalkan onu önce klonlar. <code>--allow-build-network</code> ile (isteğe bağlı, varsayılan kapalı) uygulama seviyesindeki PoC sandbox'ı, hedefin compose yığınının imajlarını ağ erişimiyle çeker ve derler. Çalışan yığın internete hiç çıkmaz. Proxy tuzağı testinde gerçek araçlar sıfır bağlantı açtı.</p>
-          <p class="en" lang="en">The scanners and SCA run without network by default. The only traffic that leaves is your own Claude session, to Anthropic or to your API provider. A git URL target is cloned first. With <code>--allow-build-network</code> (opt-in, off by default), the app-level PoC sandbox pulls and builds the images of the target's compose stack with network access. The running stack never gets internet. In the proxy trap test, the real tools opened zero connections.</p>
+          <h3><span class="tr" lang="tr">Yerel tarama ve model trafiği</span><span class="en" lang="en">Local scans and model traffic</span></h3>
+          <p class="tr" lang="tr">Tarayıcılar ve SCA varsayılan olarak ağsız çalışır. Claude Code veya Codex, ajanların okuduğu kaynak kodu ve istemleri model sağlayıcına gönderebilir. <code>--tools-only</code> ajan oturumu başlatmaz. Hedef bir git URL'si ise kalkan onu önce klonlar. <code>--allow-build-network</code> ile (isteğe bağlı, varsayılan kapalı) uygulama seviyesindeki PoC sandbox'ı, hedefin compose yığınının imajlarını ağ erişimiyle çeker ve derler. Çalışan yığın internete hiç çıkmaz. Proxy tuzağı testinde gerçek araçlar sıfır bağlantı açtı.</p>
+          <p class="en" lang="en">The scanners and SCA run without network by default. Claude Code or Codex may send prompts and source code read by agents to your model provider. <code>--tools-only</code> starts no agent session. A git URL target is cloned first. With <code>--allow-build-network</code> (opt-in, off by default), the app-level PoC sandbox pulls and builds the images of the target's compose stack with network access. The running stack never gets internet. In the proxy trap test, the real tools opened zero connections.</p>
         </div>
       </div>
       <div class="pad" style="padding-top: 0">

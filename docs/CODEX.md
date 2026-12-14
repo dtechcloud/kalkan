@@ -91,6 +91,18 @@ codex exec --sandbox workspace-write -c 'approval_policy="never"' -c 'sandbox_wo
 - `codex exec resume <SESSION_ID>` picks one session. The `thread.started` event of the `--json` output gives the ID in `thread_id`.
 - `--ephemeral` stores no session files. A session started with it cannot be resumed.
 
+## Token accounting
+
+The unattended runner reads numeric counters from Codex `turn.completed` events. It separates
+cached input from fresh input and counts reasoning within output. `usage.jsonl` stores no prompt
+or response text. Direct interactive sessions do not supply the runner with these events.
+The report leaves the Codex dollar cost unknown.
+
+`--max-tokens N` checks recorded usage across sessions before starting another round. It
+includes cached tokens. A round may finish above the threshold. Missing or damaged records
+stop a budgeted run. Check the records before resuming. Repeat the option on each invocation.
+This threshold covers the counters reported by the host, not independent account activity.
+
 ## Usage limits
 
 When Codex reaches a usage limit, the round stops. The run state stays on disk.

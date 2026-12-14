@@ -115,6 +115,22 @@ MAX_UNCHECKED_LISTED = 1000
 # --- CLI ---------------------------------------------------------------------------------------
 
 
+def _cmd_assets(args: argparse.Namespace) -> int:
+    from kalkan.sca.assets import cyclonedx, inventory  # noqa: PLC0415
+
+    data = inventory(args.file)
+    if args.json or args.cyclonedx:
+        print(json.dumps(cyclonedx(data) if args.cyclonedx else data, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"{len(data['packages'])} packages, {data['direct']} direct, {data['targets']} targets"
+        )
+        for row in data["packages"]:
+            kind = "direct" if row["direct"] else "transitive"
+            print(f"{kind}  {row['name']}  {row['version']}")
+    return 0
+
+
 def register(subparsers: argparse._SubParsersAction) -> None:
     """Add the ``sca`` command group with ``sbom``, ``match`` and ``reach``."""
     group = subparsers.add_parser(
@@ -129,6 +145,18 @@ def register(subparsers: argparse._SubParsersAction) -> None:
 
     group.set_defaults(func=group_help)
     steps = group.add_subparsers(dest="sca_command", metavar="<step>")
+    assets = steps.add_parser(
+        "nuget-assets", help="Inventory an existing project.assets.json offline."
+    )
+    assets.add_argument("file", type=Path, metavar="PROJECT_ASSETS_JSON")
+    outputs = assets.add_mutually_exclusive_group()
+    outputs.add_argument(
+        "--json", action="store_true", help="print package identities and direct flags"
+    )
+    outputs.add_argument(
+        "--cyclonedx", action="store_true", help="print a CycloneDX 1.6 JSON inventory"
+    )
+    assets.set_defaults(func=_cmd_assets)
     commands = (
         ("sbom", "Build the CycloneDX SBOM (Syft, Trivy as the fallback).", _cmd_sbom),
         ("match", "Match vulnerabilities (OSV-Scanner, Grype) and write candidates.", _cmd_match),
