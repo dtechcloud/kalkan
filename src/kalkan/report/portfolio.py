@@ -33,6 +33,7 @@ def register(commands: argparse._SubParsersAction) -> None:
     formats.add_argument("--template", action="store_true", help="write editable JSON to stdout")
     formats.add_argument("--html", action="store_true", help="write a local portfolio to stdout")
     formats.add_argument("--json", action="store_true", help="write grouped records to stdout")
+    formats.add_argument("--ci", action="store_true", help="JSON changes for same-scope revisions")
     parser.set_defaults(func=_command)
 
 
@@ -248,12 +249,55 @@ def render(data: dict, lang: str) -> str:
 <p>{note} · {partial} / {len(data["runs"])} · {info}</p>{"".join(rows)}</main></html>"""
 
 
+def transitions(data: dict) -> dict:
+    """Compare the final two scopes only when the caller requests a chronological view."""
+    previous, latest = data["runs"][-2:]
+    old, new = previous["run_id"], latest["run_id"]
+    changes = Counter()
+    results = []
+    incomplete = any(r["partial"] or not r["complete"] for r in (previous, latest))
+    for group in data["groups"]:
+        decision = group["decision"]
+        active = {s["run_id"] for s in group["sources"] if s["verdict"] != "rejected"}
+        if new in active:
+            change = "continuing" if old in active else "reappeared" if len(active) > 1 else "new"
+        elif old in active:
+            if decision["state"] == "fixed" and not decision["review_due"]:
+                change = "verified_fixed"
+            elif any(s["run_id"] == new for s in group["sources"]):
+                change = "rejected"
+            else:
+                change = "unassessed" if incomplete else "not_observed"
+        else:
+            change = "historical"
+        changes[change] += 1
+        results.append(
+            {"key": group["key"], "change": change, "review_due": decision["review_due"]}
+        )
+    return {
+        "partial_or_incomplete": incomplete,
+        "needs_review": bool(
+            incomplete
+            or data["review_due"]
+            or changes["new"]
+            or changes["reappeared"]
+            or changes["not_observed"]
+        ),
+        "changes": dict(changes),
+        "groups": results,
+    }
+
+
 def _command(args: argparse.Namespace) -> int:
     try:
         review = read_json(args.review, enforce_limits=False) if args.review else {}
     except (OSError, ValueError, RecursionError) as exc:
         raise ValidationError("cannot load review file") from exc
     data = portfolio([resolve_run(name) for name in args.runs], review, date.today())
+    if args.ci:
+        result = transitions(data)
+        print(json.dumps(result, sort_keys=True))
+        return int(result["needs_review"])
     if args.html:
         print(render(data, args.lang))
     elif args.json or args.template:

@@ -82,3 +82,36 @@ def test_portfolio_rejects_unknown_review_keys_and_missing_inputs(runs):
     (runs[1] / "report/findings.json").write_text("[]")
     with pytest.raises(ValidationError, match="counts differ"):
         portfolio(runs, {}, TODAY)
+
+
+def test_ci_requires_explicit_review_and_current_complete_coverage(runs, capsys):
+    from kalkan.report.portfolio import transitions
+
+    report = runs[-1] / "report"
+    path = report / "findings.json"
+    records = json.loads(path.read_text())
+    path.write_text(json.dumps([r for r in records if r["verdict"] != "needs_validation"]))
+    summary = report / "summary.json"
+    current = json.loads(summary.read_text())
+    current["counts"]["by_verdict"]["needs_validation"] = 0
+    summary.write_text(json.dumps(current))
+    assert main(["run", "portfolio", *(r.name for r in runs), "--ci"]) == 1
+    change = json.loads(capsys.readouterr().out)
+    assert change["changes"]["unassessed"] == 1
+    key = next(g["key"] for g in change["groups"] if g["change"] == "unassessed")
+    edit = {
+        "decisions": {
+            key: {
+                "state": "fixed",
+                "verified_run": runs[-1].name,
+                "owner": "team",
+                "reason": "verified independently",
+            }
+        }
+    }
+    assert transitions(portfolio(runs, edit, TODAY))["changes"]["unassessed"] == 1
+    current["partial"] = False
+    summary.write_text(json.dumps(current))
+    assert transitions(portfolio(runs, {}, TODAY))["changes"]["not_observed"] == 1
+    result = transitions(portfolio(runs, edit, TODAY))
+    assert result["changes"]["verified_fixed"] == 1 and not result["needs_review"]

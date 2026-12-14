@@ -46,3 +46,13 @@ a fix must set `verified_run` to a selected run ID. A fix requires review again 
 latest run changes, has partial coverage, is unfinished or still lists an active record.
 Use chronological ordering for decisions about fixes. Original verdicts remain in the
 report and all historical counts. A missing observation alone never closes a finding.
+
+## CI change review
+
+Use `kalkan run portfolio OLD_RUN NEW_RUN --review review.json --ci` only for successive
+versions with comparable scope. The final two arguments determine the transition.
+Earlier runs distinguish reappearing groups from new ones. This mode emits JSON with group
+IDs, changes and review flags. It returns 1 when either of the two reports has gaps, a
+review is due, an observation is new or reappears, or an earlier record disappears without
+verification. A missing observation under incomplete coverage is `unassessed`. A reviewed
+fix needs a complete latest run. A rejected record retains its separate status.
