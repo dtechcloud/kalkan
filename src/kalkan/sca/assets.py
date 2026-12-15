@@ -20,7 +20,9 @@ def _object(value: Any) -> dict[str, Any]:
     return value
 
 
-def inventory(path: Path) -> dict[str, Any]:
+def inventory(
+    path: Path, *, run: Path | None = None, manifest: str | None = None
+) -> dict[str, Any]:
     """Keep package identities only. Never follow paths or restore a project."""
     try:
         doc = _object(json.loads(read_bounded(path, 64 * 1024 * 1024)))
@@ -60,7 +62,18 @@ def inventory(path: Path) -> dict[str, Any]:
             )
             record["direct"] |= name.casefold() in direct
     rows = [packages[key] for key in sorted(packages)]
-    return {"targets": len(targets), "direct": sum(row["direct"] for row in rows), "packages": rows}
+    data: dict[str, Any] = {
+        "targets": len(targets),
+        "direct": sum(row["direct"] for row in rows),
+        "packages": rows,
+    }
+    if run is not None or manifest is not None:
+        from kalkan.sca.asset_review import review
+
+        if run is None or not manifest:
+            raise ValidationError("use --run and --manifest together")
+        data["coverage_review"] = review(run, manifest, data, doc["project"].get("restore"))
+    return data
 
 
 def cyclonedx(data: dict[str, Any]) -> dict[str, Any]:

@@ -819,7 +819,7 @@ Result shapes (all objects also carry `task_id`):
 - After each round the loop reads `run status --json`. It stops when the phase is `done` (exit code 1 when `incomplete_reason` is set: the run finished with a partial report), or when `--max-hours` passes. An incomplete reason before `done` does not stop it. Exit codes are not trusted.
 - The command `claude` and the sleep function are injectable for tests.
 - **As built (phase 6):**
-  - CLI: `kalkan unattended <target | devam [RUN_ID]> [--run RUN_ID] [--profile fast|standard|deep] [--no-latest] [--lang en|tr] [--max-hours N (24; devam: the value of the run)] [--max-usd N] [--round-hours N (6)] [--host claude|codex] [--log-dir DIR] [--dry-run] [--json]`. Exit codes: 0 done; 1 incomplete, max-hours reached, `run init` failed (`init_failed`), the bound run is gone (`run_changed`), no run to resume (`no_run`) or a host limit that waiting does not clear; 2 usage (also a malformed run ID); 5 `claude` or `codex` missing. A run ID with a target, or two different run IDs, is an error (exit code 1).
+  - CLI: `kalkan unattended <target | devam [RUN_ID]> [--run RUN_ID] [--profile fast|standard|deep] [--no-latest] [--lang en|tr] [--max-hours N (24; devam: the value of the run)] [--max-usd N] [--max-tokens N] [--round-hours N (6)] [--host claude|codex] [--accept-codex-risk] [--log-dir DIR] [--dry-run] [--json]`. Exit codes: 0 done; 1 incomplete, max-hours reached, `run init` failed (`init_failed`), the bound run is gone (`run_changed`), no run to resume (`no_run`) or a host limit that waiting does not clear; 2 usage (also a malformed run ID); 5 `claude` or `codex` missing. A run ID with a target, or two different run IDs, is an error (exit code 1).
   - Hosts (`kalkan.unattended.hosts`, protocol `Host`: `name`, `skill`, `build_command`, `parse_limit`, `parse_fatal`):
     - `ClaudeHost` (`--host claude`, default): `claude -p "/kalkan <args>" --permission-mode dontAsk --output-format stream-json --verbose`.
     - `CodexHost` (`--host codex`, docs/CODEX.md): `codex exec --sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=false -c web_search=disabled --json "$kalkan <args>"`, with an empty stdin and no inner quotes (safe for a `codex.cmd` shim). Limit text comes only from `error` events, `turn.failed` → `error.message` and plain stderr lines; every `item.*` event is skipped. `Try again at 3:45 PM.` and `Try again at Oct 17th, 2026 9:05 AM.` resolve in local time; `Try again later.` backs off; a depleted-credits or spend-cap message without a reset time stops the loop (exit 1). Codex has no rate-limit event. `--host codex` refuses a git URL target, the same rule as `$kalkan` in a Codex session, where `run init` stays in the Codex sandbox and cannot clone.
@@ -906,7 +906,7 @@ otherwise it runs the step `poc:skip`.
 
 ADR-0005, last bullet: one command from a target to the report. Modules: `kalkan.audit.preflight` (setup checks and decisions), `kalkan.audit.drive` (engine steps in process, the run watcher), `kalkan.audit.summary` (deliverables, end summary) and `kalkan.audit.commands` (CLI). The phase engine loads only when the command runs, so the other commands start as fast as before.
 
-**CLI.** `kalkan audit <target | devam [RUN_ID]> [--profile fast|standard|deep] [--tools-only] [--open] [-y|--yes] [--no-latest] [--lang en|tr] [--allow-build-network] [--live PATH] [--not-live PATH] [--max-agent-tasks N] [--allow-coarse] [--max-hours N] [--max-usd N] [--json]`. `--live` and `--not-live` are repeatable. `--max-agent-tasks` and `--allow-coarse` work as for `run init` (deep only; docs/PHASES.md section 3.1).
+**CLI.** `kalkan audit <target | devam [RUN_ID]> [--profile fast|standard|deep] [--tools-only] [--open] [-y|--yes] [--no-latest] [--lang en|tr] [--allow-build-network] [--live PATH] [--not-live PATH] [--max-agent-tasks N] [--allow-coarse] [--max-hours N] [--max-usd N] [--max-tokens N] [--json]`. `--live` and `--not-live` are repeatable. `--max-agent-tasks` and `--allow-coarse` work as for `run init` (deep only; docs/PHASES.md section 3.1).
 
 - A target is a local folder or a git URL, checked as by `kalkan unattended` (`normalize_target`). A run ID without `devam` is an error.
 - `devam` resumes `RUN_ID`, else the run in `runs/LATEST`. The run keeps its mode, profile and `LATEST` setting, and these three options only give a note.
@@ -989,3 +989,41 @@ The deliverables (`summary.deliverables`) come in this order, when they exist: `
 Options: `--dry-run`/`-DryRun` (only the checks and the listings run, and every changing command is printed as `dry run: would run: ...`), `--source`/`-Source` (default `dtechcloud/kalkan#stable`: the tested releases) and `--skip-setup`/`-SkipSetup`. `install.sh` reads the JSON answers with Python (no `jq`), `install.ps1` with `ConvertFrom-Json`. Exit codes: 0 done, 1 a check or a step failed (the message names the fix), 2 usage (`install.sh`).
 
 The one-line form: `curl -fsSL https://raw.githubusercontent.com/dtechcloud/kalkan/stable/scripts/install.sh | sh`. In PowerShell: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/dtechcloud/kalkan/stable/scripts/install.ps1)))`. The script block sets `$LASTEXITCODE` and returns in place of `exit`, so the window stays open. `tests/unit/test_install_scripts.py` runs both installers against fake `claude`, `gh`, `git` and `sh` programs and never touches the real Claude Code installation.
+
+## Engine identity and option index
+
+`kalkan --build-info` prints JSON and exits without opening a run. `install` is `checkout`,
+`plugin` or `wheel`. `channel` identifies a local `main` or `stable` branch when known.
+`checkout_head` describes the base commit and can differ from the current working files.
+`engine_sha256` hashes Python sources using the report renderer's digest.
+`installed_wheel_sha256` is the plugin install receipt. Unknown values are null.
+A digest identifies content but does not verify its publisher. Use the [CLI index](CLI.md)
+for this checkout's options. The default installer follows `stable`.
+
+### Saved coverage
+
+`run history --json` adds `completed_partial` and `coverage_follow_up`. A reason counts
+once per run. Its item total is null if any affected report lacks a count. The original
+`partial_reasons` keeps the recorded codes. A partial summary without reason codes appears
+as `unknown` in follow-up. The HTML selector and text filter apply to the table only.
+History reads saved summaries and does not open target copies, source files or task outputs.
+
+### Offline NuGet coverage review
+
+`sca nuget-assets FILE --run ID --manifest RELATIVE_PATH --json` compares an existing
+NuGet inventory to one unchecked project in the saved summary and its manifest pins.
+The path is a lookup key. Restore paths are never opened. The project path must match
+the given relative suffix. The comparison tests exact version strings across the union
+of resolved packages, ignoring package name case. An exact pin present in one framework
+may be absent in another. `pins_present`, `pin_differences` and `insufficient_evidence`
+describe this comparison only. Freshness remains unverified and the gap remains open.
+No files are updated. CycloneDX export remains a separate inventory operation.
+`run history` also shows counts of NuGet pins and version ranges in saved summaries,
+without embedding manifest paths or restore locations.
+
+### Portfolio
+
+The [portfolio command](PORTFOLIO.md) reads explicitly selected archives. Membership is
+editable independently of the original findings. A group with any confirmed member counts
+as confirmed, then pending if any member needs validation, otherwise rejected. Mixed groups
+retain every source verdict. Human decisions do not change historical counts.

@@ -307,10 +307,18 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     _add_json_option(setter)
     setter.set_defaults(func=_cmd_run_set)
 
+    from kalkan.report import portfolio
+
+    portfolio.register(run_sub)
     history = run_sub.add_parser("history", help="List saved report summaries, newest first.")
     history.add_argument("--filter", default="", help="case-insensitive substring of the run ID")
     history.add_argument("--limit", type=_positive_int, help="stop after N reports")
     history.add_argument("--lang", choices=("en", "tr"), default="en", help="HTML language")
+    history.add_argument(
+        "--estimate",
+        choices=("fast", "standard", "deep"),
+        help="summarize past usage for this profile, optionally with --filter",
+    )
     output = history.add_mutually_exclusive_group()
     output.add_argument("--html", action="store_true", help="print a standalone HTML dashboard")
     output.add_argument("--json", action="store_true", help="print structured history")
@@ -825,6 +833,17 @@ def _cmd_run_history(args: argparse.Namespace) -> int:
     from kalkan.run.ids import runs_root  # noqa: PLC0415
 
     data = history(runs_root(), query=args.filter, limit=args.limit)
+    if args.estimate:
+        from kalkan.report.history import estimates, format_estimates
+
+        if args.html:
+            raise ValidationError("history estimates support text or --json")
+        estimate = estimates(data["runs"], args.estimate)
+        if args.json:
+            _print_json(estimate)
+        else:
+            print(format_estimates(estimate))
+        return EXIT_OK
     if args.html:
         from kalkan.report.dashboard import render_dashboard  # noqa: PLC0415
 
