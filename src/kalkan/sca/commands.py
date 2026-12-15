@@ -118,13 +118,24 @@ MAX_UNCHECKED_LISTED = 1000
 def _cmd_assets(args: argparse.Namespace) -> int:
     from kalkan.sca.assets import cyclonedx, inventory  # noqa: PLC0415
 
-    data = inventory(args.file)
+    if (args.run is None) != (args.manifest is None):
+        raise ValidationError("use --run and --manifest together")
+    if args.run is not None and args.cyclonedx:
+        raise ValidationError("use --json for coverage review, not --cyclonedx")
+    run = _run_dir(args.run) if args.run is not None else None
+    data = inventory(args.file, run=run, manifest=args.manifest)
     if args.json or args.cyclonedx:
         print(json.dumps(cyclonedx(data) if args.cyclonedx else data, ensure_ascii=False, indent=2))
     else:
         print(
             f"{len(data['packages'])} packages, {data['direct']} direct, {data['targets']} targets"
         )
+        if review := data.get("coverage_review"):
+            print(
+                f"Saved pins: {review['present']}/{review['recorded_pins']} present, "
+                f"{review['version_differences']} version differences, {review['missing']} missing"
+            )
+            print(f"{review['status']} (freshness unverified, coverage gap remains open)")
         for row in data["packages"]:
             kind = "direct" if row["direct"] else "transitive"
             print(f"{kind}  {row['name']}  {row['version']}")
@@ -149,6 +160,8 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "nuget-assets", help="Inventory an existing project.assets.json offline."
     )
     assets.add_argument("file", type=Path, metavar="PROJECT_ASSETS_JSON")
+    assets.add_argument("--run", help="compare with a saved run, requires --manifest")
+    assets.add_argument("--manifest", help="relative NuGet project name in that report")
     outputs = assets.add_mutually_exclusive_group()
     outputs.add_argument(
         "--json", action="store_true", help="print package identities and direct flags"

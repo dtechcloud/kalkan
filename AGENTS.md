@@ -11,7 +11,7 @@ This file is the runbook for OpenAI Codex. `CLAUDE.md` is the same runbook for C
 - Start: `$kalkan <target folder> [fast|standard|deep] [--lang tr]` (default `standard`, English report). Clone a git URL target first: `run init` cannot clone in the Codex sandbox.
 - Resume after a break or a usage limit: `$kalkan resume <run-id>` (the start message names the run ID; `devam` is the same command). `$kalkan resume` alone resumes the newest run.
 - Parallel audits: start each one in its own session. Every orchestrator names its own run with `--run <run-id>`, so the audits never disturb each other.
-- Unattended (no chat): `scripts/run-unattended.ps1 <target> --host codex` on Windows, `scripts/run-unattended.sh <target> --host codex` on Linux and macOS. `docs/CODEX.md` describes the `codex exec` round that the runner starts.
+- Unattended (trusted local projects only, read `docs/CODEX.md` before accepting): `scripts/run-unattended.ps1 <target> --host codex --accept-codex-risk` on Windows, `scripts/run-unattended.sh <target> --host codex --accept-codex-risk` on Linux and macOS. `docs/CODEX.md` describes the `codex exec` round that the runner starts.
 - One command in a terminal without agents: `.venv/Scripts/kalkan audit <target> --tools-only` on Windows, `.venv/bin/kalkan audit <target> --tools-only` on Linux and macOS (scanners, SCA and the report). The agent phases run through the unattended runner above.
 - First use on a machine: run `scripts/bootstrap.ps1` (Windows) or `scripts/bootstrap.sh` (Linux, macOS). It creates `.venv`, installs the pinned scanners and runs `kalkan doctor`.
 - First Codex use: mark the kalkan folder as trusted in Codex (`docs/CODEX.md`). Codex loads `.codex/config.toml` and the kalkan subagents only for a trusted project.

@@ -6,6 +6,7 @@ from __future__ import annotations
 import stat
 from collections import Counter
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from kalkan.errors import KalkanError, ValidationError
@@ -25,19 +26,46 @@ def _label(value: object) -> str:
     return "".join(c for c in value[:80] if c.isprintable()) if isinstance(value, str) else ""
 
 
+def _nuget(gaps: object) -> dict[str, int | None] | None:
+    """Count manifest occurrences, without retaining project names or local paths."""
+    if not isinstance(gaps, list):
+        return None
+    rows = [item for item in gaps if _map(item).get("ecosystem") == "NuGet"]
+    if not rows:
+        return None
+    result: dict[str, int | None] = {"manifests": len(rows)}
+    for key in ("exact_pins", "ranges"):
+        values = [_count(row.get(key)) for row in rows]
+        result[key] = None if None in values else sum(values)
+    return result
+
+
 def _coverage(doc: dict[str, Any]) -> dict[str, Any]:
     ledger = _map(doc.get("coverage"))
     by_status = _map(ledger.get("by_status"))
     reasons = doc.get("partial_reasons")
     gaps = _map(doc.get("coverage_gaps")).get("unchecked_manifests")
+    counts = {}
+    if isinstance(reasons, list):
+        for reason in reasons:
+            code = _label(_map(reason).get("code")) or "unknown"
+            n = _count(_map(reason).get("n"))
+            if code in counts and counts[code] != n:
+                n = None
+            counts[code] = n
+    if "ledger_open" in counts and counts["ledger_open"] is None:
+        counts["ledger_open"] = _count(ledger.get("open"))
+    if "unchecked_manifests" in counts and counts["unchecked_manifests"] is None and gaps:
+        if isinstance(gaps, list):
+            counts["unchecked_manifests"] = len(gaps)
     return {
         "units": _count(ledger.get("units")),
         "open": _count(ledger.get("open")),
         "blocked": _count(by_status.get("blocked")) if ledger else None,
         "deferred": _count(by_status.get("deferred")) if ledger else None,
-        "reasons": sorted({_label(_map(reason).get("code")) or "unknown" for reason in reasons})
-        if isinstance(reasons, list)
-        else [],
+        "reasons": sorted(counts),
+        "reason_counts": counts,
+        "nuget": _nuget(gaps),
         "unchecked_manifests": dict(
             Counter(_label(_map(gap).get("ecosystem")) or "unknown" for gap in gaps)
         )
@@ -90,6 +118,67 @@ def _breakdown(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _accounting(usage: dict[str, Any]) -> dict[str, Any]:
+    rounds = _count(usage.get("rounds"))
+    cost = usage.get("cost_usd")
+    tokens = _map(usage.get("tokens"))
+    full_cost = (
+        rounds
+        and _count(usage.get("rounds_with_cost")) == rounds
+        and type(cost) in (int, float)
+        and 0 <= cost < 2**63
+    )
+    full_tokens = (
+        rounds
+        and _count(usage.get("rounds_with_tokens")) == rounds
+        and {"input_tokens", "output_tokens"} <= tokens.keys()
+        and all(_count(value) is not None for value in tokens.values())
+    )
+    return {
+        "estimated_cost_usd": cost if full_cost else None,
+        "complete_tokens": sum(tokens.values()) if full_tokens else None,
+    }
+
+
+def estimates(rows: list[dict], profile: str) -> dict:
+    """Use only observed measurements. History rows arrive in descending run order."""
+    pool = [r for r in rows if r["complete"] and r["profile"] == profile]
+    metrics = {}
+    for key in ("active_seconds", "complete_tokens", "estimated_cost_usd"):
+        values = [r[key] for r in pool if r[key] is not None]
+        metrics[key] = {
+            "samples": len(values),
+            "range": [min(values), max(values)] if len(values) >= 2 else None,
+            "median": median(values) if len(values) >= 2 else None,
+            "last_minus_prior_median": (
+                round(values[0] - median(values[1:]), 4)
+                if len(values) >= 3 and pool[0][key] is not None
+                else None
+            ),
+        }
+    return {
+        "profile": profile,
+        "completed": len(pool),
+        "partial": sum(r["partial"] for r in pool),
+        "metrics": metrics,
+    }
+
+
+def format_estimates(data: dict) -> str:
+    lines = [
+        f"{data['profile']}: {data['completed']} completed, {data['partial']} partial",
+        "Observed ranges only. Select comparable runs. Costs are estimates.",
+    ]
+    for name, metric in data["metrics"].items():
+        text = f"{name} ({metric['samples']} samples): "
+        if metric["range"] is None:
+            lines.append(text + "insufficient data")
+        else:
+            low, high = metric["range"]
+            lines.append(text + f"{low} to {high}, median {metric['median']}")
+    return "\n".join(lines)
+
+
 def _row(folder: Path) -> dict[str, Any]:
     report = folder / "report"
     info = report.lstat()
@@ -118,6 +207,7 @@ def _row(folder: Path) -> dict[str, Any]:
         "confirmed": _count(counts.get("confirmed")),
         "pending": _count(counts.get("needs_validation")),
         "rejected": _count(counts.get("rejected")),
+        **_accounting(usage),
         "active_seconds": _count(usage.get("active_seconds")),
         "elapsed_seconds": _count(run.get("elapsed_seconds")),
         "tokens": sum(_count(value) or 0 for value in tokens.values())
@@ -154,6 +244,18 @@ def history(root: Path, *, query: str = "", limit: int | None = None) -> dict[st
         if limit and len(rows) >= limit:
             break
     reasons = Counter(code for row in rows for code in row["coverage"]["reasons"])
+    follow_up = Counter()
+    totals = Counter()
+    measured = Counter()
+    for row in rows:
+        counts = row["coverage"]["reason_counts"]
+        if row["partial"] and not counts:
+            follow_up["unknown"] += 1
+        for code, n in counts.items():
+            follow_up[code] += 1
+            if n is not None:
+                totals[code] += n
+                measured[code] += 1
     gaps = Counter()
     for row in rows:
         gaps.update(row["coverage"]["unchecked_manifests"])
@@ -163,6 +265,15 @@ def history(root: Path, *, query: str = "", limit: int | None = None) -> dict[st
         "missing": missing,
         "invalid": invalid,
         "partial_reasons": dict(reasons.most_common()),
+        "completed_partial": sum(row["complete"] and row["partial"] for row in rows),
+        "coverage_follow_up": [
+            {
+                "code": code,
+                "reports": count,
+                "items": totals[code] if measured[code] == count else None,
+            }
+            for code, count in follow_up.most_common()
+        ],
         "unchecked_manifests": dict(gaps.most_common()),
     }
 
@@ -186,6 +297,7 @@ def format_history(data: dict[str, Any]) -> str:
                 )
             )
         )
+    lines.append(f"Completed with partial coverage  {data['completed_partial']}")
     for key, label in (
         ("partial_reasons", "Reports by gap"),
         ("unchecked_manifests", "Manifests by ecosystem"),

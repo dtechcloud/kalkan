@@ -2,7 +2,7 @@
 
 `docker/Dockerfile` builds an image with the kalkan engine and the pinned scanners.
 
-**Status: not built for the current tool set.** The last image build that this page records is from 2026-10-16. kalkan added several scanners after that day, and nobody built and tested an image with the current tool set. CI builds the image, but that job does not gate a merge. The sizes and results below are from 2026-10-16. Use it to run the deterministic engine (`kalkan audit --tools-only`, or `run init`, `scan`, `sca`, `report` one by one) on a machine without a local install, or in CI. The image does not contain Claude Code. See [Claude Code and /kalkan](#claude-code-and-kalkan).
+**Build status.** [CI](https://github.com/dtechcloud/kalkan/actions/runs/49238281025) built both image variants and ran the version and doctor checks on the default image. These checks cover startup. Full audits under a read-only root still need a separate test. The sizes and results below are from 2026-10-16. Use it to run the deterministic engine (`kalkan audit --tools-only`, or `run init`, `scan`, `sca`, `report` one by one) on a machine without a local install, or in CI. The image does not contain Claude Code. See [Claude Code and /kalkan](#claude-code-and-kalkan).
 
 One command audits a folder without agents (Linux and macOS, PowerShell below):
 
